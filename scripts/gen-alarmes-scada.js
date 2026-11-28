@@ -6,6 +6,7 @@
  * cada dia, lib-alarmes-scada.escolheVersoes) e grava em `dados`:
  *   hist/alarmes_scada_<AAAA>_<MM>.json   o mês inteiro (a tela só busca quando o período passa de 7 dias);
  *   alarmes_scada.json                     os últimos 7 dias com arquivo (lista + resumo de TCU sem comunicação). Nada de login nos dois: quem reconheceu e quem comandou não se grava.
+ *   hist/alarmes_det_scada_<AAAA>_<MM>.json  o detalhe do mês: cada entrada de TCU sem comunicação e de redução de potência (lote alarmes-detalhe).
  * Toda regra (classe, episódio, agrupamento, formato) mora na lib-alarmes-scada.js; aqui só se lista, lê e grava.
  *
  * Modo normal: refaz o(s) mês(es) que a janela de 7 dias toca e, desde o primeiro mês com dia novo no cofre (o histórico chega aos poucos),
@@ -25,6 +26,9 @@ const DIAS = 7;
 const conteiner = (nome) => require('./lib-conteiner').conteiner(nome);
 const diaMais = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400e3).toISOString().slice(0, 10);
 const nomeMes = (m) => 'hist/alarmes_scada_' + m.replace('-', '_') + '.json';
+// alarmes-detalhe (22/11/2026): cada entrada de TCU sem comunicação e de redução de potência, lida sob demanda. 🔴 Fora do prefixo
+// `hist/alarmes_scada_`: quem lista os meses por esse prefixo (gen-inversores) não pode achar este arquivo.
+const nomeDet = (m) => 'hist/alarmes_det_scada_' + m.replace('-', '_') + '.json';
 
 async function arquivos() {
   const out = [];
@@ -95,7 +99,7 @@ async function main() {
   const prevMes = (m) => diaMais(m + '-01', -1).slice(0, 7);
   // a semente de cada mês é o mês anterior: o refeito nesta rodada, senão o publicado
   let anterior = null, feitoAnt = null, cadeia = false;
-  const feitos = [], meses = [], porque = new Map();
+  const feitos = [], meses = [], porque = new Map(), detRuim = [];
   for (const m of todos) {
     const motivo = backfill ? 'backfill' : m === primeiro ? 'incompleto' : cadeia ? 'cadeia' : m >= de.slice(0, 7) ? 'janela' : null;
     if (!motivo) continue;
@@ -112,6 +116,15 @@ async function main() {
     console.log(nomeMes(m) + ': ' + o.dias.length + ' dia(s), ' + o.ev.length + ' eventos, ' + o.tcu_com.length + ' resumos de TCU, '
       + o.estados.length + ' resumos de estado, ' + o.retx.reduce((s, x) => s + x[1], 0) + ' linhas reemitidas descartadas, ' + Math.round(kb / 1024) + ' KB gzip · memória '
       + Math.round(process.memoryUsage().rss / 1048576) + ' MB');
+    // o detalhe do mês: só vai ao ar se, somado por dia, devolve o resumo que acabou de ser publicado. Falha aqui não segura o mês nem a
+    // janela (já gravado acima e abaixo): acusa, não grava o detalhe e a rodada sai 1 no fim.
+    const errosDet = A.confereDetalhe(o.det, o);
+    if (errosDet.length) { detRuim.push(m); console.log('::error::' + nomeDet(m) + ' NÃO gravado: o detalhe não devolve o resumo do mês (' + errosDet.length + ' diferença(s); 1ª: ' + errosDet[0] + ')'); }
+    else {
+      const bd = await escreve(nomeDet(m), o.det), conta = (c) => Object.values(o.det[c]).reduce((s, l) => s + l.length, 0);
+      console.log(nomeDet(m) + ': ' + conta('tcu_com') + ' entradas de TCU sem comunicação em ' + Object.keys(o.det.tcu_com).length + ' TCU, ' + conta('inv_red') + ' reduções em '
+        + Object.keys(o.det.inv_red).length + ' inversores, ' + Math.round(bd / 1024) + ' KB gzip');
+    }
     // só os meses que a JANELA toca vão ao recorte: um mês antigo refeito (incompleto, cadeia) com episódios sem fim punha na janela de
     // hoje o que ficou aberto antes de um buraco (29/10/2026: mar/2025 dava 16.730 eventos à janela de out/2026). E solta a memória.
     if (m >= de.slice(0, 7) && m <= ate.slice(0, 7)) feitos.push(o);
@@ -128,6 +141,7 @@ async function main() {
   if (j.dias.length < DIAS) console.log('::warning::a janela de ' + DIAS + ' dias tem só ' + j.dias.length + ' dia(s) com arquivo (faltam: '
     + [...Array(DIAS).keys()].map((k) => diaMais(de, k)).filter((d) => !j.dias.includes(d)).join(', ') + ')');
   fim();
+  if (detRuim.length) process.exitCode = 1;
   if (atraso) { console.log('::error::' + atraso + ' (depois de 12:30 BRT: o arquivo de ontem faltou)'); process.exitCode = 1; }
 }
 

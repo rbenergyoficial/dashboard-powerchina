@@ -68,7 +68,7 @@ jobs:
           restore-keys: ensaio-alarmes-scada-
       # Quais meses o gerador refaz (janela, mes incompleto, cadeia) e o atraso do arquivo de ontem, com CSV forjados e plantios. Sem rede.
       - name: Ensaio · os meses que o gerador refaz e o atraso (sem rede)
-        run: node scripts/ensaio-gen-alarmes-scada.js && node scripts/ensaio-alarmes-base.js
+        run: node scripts/ensaio-gen-alarmes-scada.js && node scripts/ensaio-alarmes-base.js && node scripts/ensaio-alarmes-detalhe.js && node scripts/ensaio-alarmes-indice.js
       # A regra sobre dois dias reais fixos do cofre e dias forjados, com plantios. Dia fixo que sumiu do cofre reprova.
       - name: Ensaio · alarmes do supervisorio (dias reais e forjados, com plantios)
         env:
@@ -92,6 +92,15 @@ jobs:
           if [ -n "${LOCAL_OUT_DIR}" ]; then mkdir -p "${LOCAL_OUT_DIR}"; fi
           node scripts/gen-alarmes-scada.js
           if [ -n "${LOCAL_OUT_DIR}" ]; then echo '--- ensaio, nada publicado:'; ls -laR "${LOCAL_OUT_DIR}"; fi
+      # O indice leve (lote alarmes-indice): lista os meses publicados das tres fontes e so baixa o que mudou (ETag). Depois do gerador:
+      # se ele sair 1 (atraso, detalhe que nao confere), o indice fica para a proxima rodada, que o refaz pelo ETag.
+      - name: Gerar hist/alarmes_indice.json
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          OUT: dados
+          LOCAL_OUT_DIR: ${{ github.event.inputs.ensaio == '1' && '/tmp/alarmes' || '' }}
+        run: node scripts/gen-alarmes-indice.js
       # ⚠️ Falhar ao guardar a copia nao derruba o job: a proxima execucao so baixa mais. No backfill NAO guarda: a copia seria o
       #    historico inteiro (GB) numa entrada so, e tiraria do cache as copias dos outros workflows. A rodada normal tambem refaz meses
       #    antigos (mes incompleto e a cadeia) enquanto o historico chega: guarda so ate 400 MB (a janela toca no maximo 2 meses, ~4 MB

@@ -421,6 +421,60 @@ function agrupaSe(eps) {
 
 // ---- composição: CSV dos dias → objeto publicado ----
 // textos: [{dia, txt}] em qualquer ordem (o dia anterior à janela entra para fechar o que atravessa a meia-noite);
+// ---- detalhe (lote alarmes-detalhe, 22/11/2026) ----
+// Cada entrada de TCU SEM COMUNICAÇÃO e de REDUÇÃO DE POTÊNCIA do inversor: na publicação do mês elas só aparecem somadas por dia e
+// equipamento (`tcu_com`, `inv_red`), e a hora de cada uma ficava só no bruto do cofre. Vai num arquivo À PARTE, lido sob demanda (quando
+// alguém abre o equipamento), para o mês e a janela de 7 dias não crescerem:
+//   {esquema, fonte, gerado, janela: {de, ate}, tcu_com: {tag: [[a, d] | [a, d, 1], …]}, inv_red: {tag: […]}}
+//   a = segundos desde `de` 00:00 BRT (negativo: começou antes do mês e terminou nele) · d = duração em segundos (null: sem fim até o fim
+//   da janela) · o 3º elemento marca o fim inferido (`fx`: a entrada seguinte do mesmo ponto encerrou esta).
+// 🔴 O recorte é o do resumoDiario: somado por dia, o detalhe TEM de devolver `tcu_com` e `inv_red` (confereDetalhe; o gerador não grava
+//    detalhe que não confere).
+const DET_ESQUEMA = 1;
+function detalhe(eps, de, ate, { gerado = null } = {}) {
+  const t0 = ms(de + 'T00:00:00'), ini = de + 'T00:00:00', fimJ = ate + 'T23:59:59';
+  const um = (cl) => {
+    const por = new Map();
+    for (const e of eps) {
+      if (e.cl !== cl || (e.f || fimJ) < ini || e.i > fimJ) continue;
+      const x = [Math.round((ms(e.i) - t0) / 1000), e.f ? Math.round((ms(e.f) - ms(e.i)) / 1000) : null]; if (e.fx) x.push(1);
+      (por.get(e.eq.tag) || por.set(e.eq.tag, []).get(e.eq.tag)).push(x);
+    }
+    const out = {};
+    for (const tag of [...por.keys()].sort()) out[tag] = por.get(tag).sort((p, q) => p[0] - q[0]);
+    return out;
+  };
+  return { esquema: DET_ESQUEMA, fonte: 'supervisorio', gerado, janela: { de, ate }, tcu_com: um('tcu_com'), inv_red: um('inversor_reducao') };
+}
+// o resumo por dia refeito SÓ do detalhe, na forma do resumoDiario: [[dia, tag, entradas, minutos]]
+function resumoDoDetalhe(por, de, ate) {
+  const t0 = ms(de + 'T00:00:00'), fimJ = ms(ate + 'T23:59:59'), acc = new Map();
+  for (const tag of Object.keys(por || {})) for (const [a0, d] of por[tag]) {
+    const i = t0 + a0 * 1000, b = d == null ? fimJ : i + d * 1000;
+    let a = i;
+    while (a < b) {
+      const dia = new Date(a - 3 * 3600e3).toISOString().slice(0, 10), fimDia = Date.parse(dia + 'T24:00:00-03:00');
+      const k = dia + '|' + tag, x = acc.get(k) || [dia, tag, 0, 0];
+      if (a === i) x[2]++;
+      x[3] += (Math.min(b, fimDia) - a) / 60000; acc.set(k, x); a = fimDia;
+    }
+  }
+  return [...acc.values()].filter((x) => x[0] >= de && x[0] <= ate).map((x) => [x[0], x[1], x[2], Math.round(x[3])]).sort((p, q) => (p[0] + p[1] < q[0] + q[1] ? -1 : 1));
+}
+// -> lista de divergências entre o detalhe e o resumo publicado do mês ([] = confere). Entradas: iguais. Minutos: até 1 de diferença
+// (o resumo soma frações de minuto em outra ordem e arredonda no fim).
+function confereDetalhe(det, mes) {
+  const erros = [];
+  if (!det || det.esquema !== DET_ESQUEMA) return ['detalhe ausente ou de outro esquema'];
+  if (det.janela.de !== mes.janela.de || det.janela.ate !== mes.janela.ate) erros.push('janela do detalhe ' + det.janela.de + ' a ' + det.janela.ate + ' ≠ a do mês ' + mes.janela.de + ' a ' + mes.janela.ate);
+  for (const [campo, nome] of [['tcu_com', 'tcu_com'], ['inv_red', 'inv_red']]) {
+    const a = new Map((mes[campo] || []).map((x) => [x[0] + '|' + x[1], x])), b = new Map(resumoDoDetalhe(det[campo], det.janela.de, det.janela.ate).map((x) => [x[0] + '|' + x[1], x]));
+    for (const [k, x] of a) { const y = b.get(k); if (!y) erros.push(nome + ' ' + k + ': no resumo, fora do detalhe'); else if (y[2] !== x[2] || Math.abs(y[3] - x[3]) > 1) erros.push(nome + ' ' + k + ': resumo ' + x[2] + ' entradas/' + x[3] + ' min, detalhe ' + y[2] + '/' + y[3]); }
+    for (const k of b.keys()) if (!a.has(k)) erros.push(nome + ' ' + k + ': no detalhe, fora do resumo');
+  }
+  return erros;
+}
+
 // de/ate: janela publicada (AAAA-MM-DD, inclusivo); anterior: a publicação anterior (o mês anterior, ou null). Dela vêm o disjuntor
 // ainda ABERTO (semente, para o FECHADO de hoje fechá-lo) e os outros episódios ainda sem fim que começaram antes do 1º dia lido
 // (seguem como estão até a linha de saída deles chegar, que refaz o mesmo id com o fim).
@@ -546,10 +600,12 @@ function compoe(textos, de, ate, { gerado = null, anterior = null } = {}) {
   ev.forEach(tiraOp);
   const opEst = {}; for (const k of Object.keys(estOp)) if (k.slice(0, 10) >= de && k.slice(0, 10) <= ate) opEst[k] = estOp[k];
   return comOperador({ esquema: ESQUEMA, fonte: 'supervisorio', gerado, janela: { de, ate }, dias, eq: eqDic, msg: msgs, ev, tcu_com: tcu, inv_red: red,
-    estados, retx: retx.filter((x) => x[0] >= de && x[0] <= ate), reinicio: reinicio.map((m) => m.replace(' ', 'T')).filter((m) => m.slice(0, 10) >= de && m.slice(0, 10) <= ate) }, { ev: opEv, estados: opEst });
+    estados, retx: retx.filter((x) => x[0] >= de && x[0] <= ate), reinicio: reinicio.map((m) => m.replace(' ', 'T')).filter((m) => m.slice(0, 10) >= de && m.slice(0, 10) <= ate) }, { ev: opEv, estados: opEst },
+    detalhe(eps, de, ate, { gerado }));
 }
-// não enumerável: nenhum JSON.stringify do objeto publicado leva o login, nem por engano do gerador
-const comOperador = (o, op) => Object.defineProperty(o, 'op_adm', { value: op, enumerable: false });
+// não enumerável: nenhum JSON.stringify do objeto publicado leva o login, nem por engano do gerador. O `det` (alarmes-detalhe) vai do mesmo
+// jeito: o mês publicado não muda um byte, e o gerador grava o detalhe no arquivo dele
+const comOperador = (o, op, det) => Object.defineProperties(o, { op_adm: { value: op, enumerable: false }, det: { value: det || null, enumerable: false } });
 
 // a janela publicada (7 dias) a partir das publicações mensais: junta, recorta e refaz os dicionários (só o que a janela usa)
 function recorta(objs, de, ate, { gerado = null } = {}) {
@@ -586,4 +642,4 @@ function escolheVersoes(nomes) {
 }
 
 module.exports = { ESQUEMA, REINICIO_TODAS, exigeSemOperador, ALIAS_SE, NCU1_STI, tcuNaNcu, linhasCsv, classe, prioridade, equipamento, episodios, resumoDiario, marcaIntermitente, marcaAConferir, agrupaInversor, anexaGrupos,
-  agrupaLogger, agrupaSe, compoe, recorta, escolheVersoes };
+  agrupaLogger, agrupaSe, compoe, recorta, escolheVersoes, DET_ESQUEMA, detalhe, resumoDoDetalhe, confereDetalhe };
