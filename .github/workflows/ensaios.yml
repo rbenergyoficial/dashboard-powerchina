@@ -57,6 +57,8 @@ on:
       - '.github/workflows/malha-estado.yml'   # plano OIDC, etapa 4, os dois ultimos: a mesma fiacao
       - '.github/workflows/apagar-blob.yml'
       - '.github/workflows/boletim.yml'   # boletim-desempenho (07/11/2026): a fiacao sem a chave (ensaio-lib-conteiner, MIGRADOS)
+      - '.github/workflows/manutencao.yml'   # cronograma-wecom (28/11/2026): a fiacao sem a chave (ensaio-lib-conteiner, MIGRADOS)
+      - 'scripts/manutencao/**'
   workflow_dispatch: {}
 
 permissions:
@@ -272,3 +274,11 @@ jobs:
           python3 scripts/boletim/ensaio_boletim.py
           python3 scripts/boletim/ensaio_tela.py   # boletim-pdf-executivo: a tela executiva anexa ao diario
           node scripts/ensaio-boletim-blobs.js
+
+      # O cronograma da manutencao ao WeCom (lote cronograma-wecom, 28/11/2026): o transporte dos blobs (o recorte e o retrato que descem,
+      # a subida so do que mudou e com o resumo por ultimo, o veredito quando a Programacao nao foi lida), sem rede e sem credencial.
+      # O ensaio da folha pede o recorte congelado, que so desce no manutencao.yml, e roda la antes de cada rodada.
+      - name: Ensaio · cronograma da manutencao (transporte dos blobs)
+        if: always()
+        env: { DADOS_SAS: '' }
+        run: node scripts/ensaio-manutencao-blobs.js

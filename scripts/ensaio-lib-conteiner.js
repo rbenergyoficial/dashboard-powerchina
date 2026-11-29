@@ -73,6 +73,7 @@ const MIGRADOS = {
   'alarmes-scada.yml': { 'gen-alarmes-scada.js': null, 'gen-alarmes-indice.js': null, 'gen-alarmes-way2.js': null },   // alarmes-scada (29/10/2026): a tabela de alarmes do supervisorio, D+1; + o retroativo dos medidores (alarmes-way2-retro)
   'apagar-blob.yml': { 'apagar-blob.js': null },         // etapa 4: o papel no `dados` ja inclui apagar
   'boletim.yml': { 'boletim-blobs.js': null },          // boletim-desempenho (07/11/2026): baixa e sobe o Boletim de Desempenho
+  'manutencao.yml': { 'manutencao-blobs.js': null },    // cronograma-wecom (28/11/2026): ja nasce sem a chave, grava pelo OIDC
 };
 /* os workflows que só LEEM o `dados` (nenhum script deles grava): a SAS de leitura no lugar da chave, e nenhum OIDC */
 const SO_LEITURA = ['ensaio-comparativo.yml', 'ensaio-must.yml'];
@@ -110,8 +111,9 @@ const LEITORES = {
    chamada por colchete, a credencial de chave, a variável por ponto, por colchete ou desestruturada. Fica de fora, declarado: a variável lida
    por um apelido de process.env (`const E = process.env; E.DADOS_STORAGE`) */
 const CHAVE_RE = /\.fromConnectionString\(|\[\s*['"]fromConnectionString['"]\s*\]\s*\(|StorageSharedKeyCredential|process\.env(?:\.|\[\s*['"])DADOS_STORAGE|\{[^}]*\bDADOS_STORAGE\b[^}]*\}\s*=\s*process\.env/;
-/* `node scripts/x.js`, também com opções do node antes (`node --max-old-space-size=4096 scripts/x.js`) */
-const NODE_RE = /node(?:\s+--[\w-]+(?:=\S+)?)*\s+scripts\/([\w.-]+\.js)/g;
+/* `node scripts/x.js`, também com opções do node antes (`node --max-old-space-size=4096 scripts/x.js`), e o script numa subpasta de
+   scripts/ (`node scripts/manutencao/gerador/gera.js`): o nome capturado é o caminho relativo a scripts/ (lote cronograma-wecom, 29/11/2026) */
+const NODE_RE = /node(?:\s+--[\w-]+(?:=\S+)?)*\s+scripts\/((?:\w[\w.-]*\/)*[\w.-]+\.js)/g;
 const TMPS = [];
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-conteiner-')); TMPS.push(d); return d; };
 const OIDC_FORA = { AZURE_CLIENT_ID: null, AZURE_TENANT_ID: null, ACTIONS_ID_TOKEN_REQUEST_URL: null, ACTIONS_ID_TOKEN_REQUEST_TOKEN: null };
@@ -223,6 +225,15 @@ try {
       'ensaio-estacao-logger.js: passo sem rede com credencial'],
     ['a cadeia de conexão chamada por colchete', 'oleo.yml', null, { 'gen-oleo.js': ["require('./lib-conteiner').conteiner(OUT_CONTAINER)",
       "require('@azure/storage-blob').BlobServiceClient['fromConnectionString'](x).getContainerClient(OUT_CONTAINER)"] }, 'gen-oleo.js ainda depende da chave'],
+    // lote cronograma-wecom (29/11/2026): o workflow que roda scripts de uma subpasta de scripts/ (a fiação lê a subpasta de verdade)
+    ['a lib de subpasta lendo a chave (require ./ pela pasta do script)', 'manutencao.yml', null, { 'manutencao/gerador/folha.js': ["'use strict';",
+      "'use strict';\nconst k = process.env.DADOS_STORAGE;"] }, 'manutencao/gerador/folha.js (alcançado por manutencao/gerador/gera.js) ainda depende da chave'],
+    ['a lib de outra subpasta lendo a chave (require ../)', 'manutencao.yml', null, { 'manutencao/envio/programacao_envio.js': ["'use strict';",
+      "'use strict';\nconst k = process.env['DADOS_STORAGE'];"] }, 'manutencao/envio/programacao_envio.js (alcançado por manutencao/gerador/gera.js) ainda depende da chave'],
+    ['o script de subpasta chamado com -r', 'manutencao.yml', ['run: node scripts/manutencao/gerador/gera.js', 'run: node -r ./pre.js scripts/manutencao/gerador/gera.js'], {},
+      'linha de node que a fiação não reconhece'],
+    ['o ensaio de subpasta com credencial', 'manutencao.yml', ['          CAI_FIXO: ${{ runner.temp }}/mn/cai_fixo.json\n',
+      '          CAI_FIXO: ${{ runner.temp }}/mn/cai_fixo.json\n          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}\n'], {}, 'manutencao/ensaio/ensaio.js: passo sem rede com credencial'],
   ];
   for (const [nome, w, trWf, trArq, esperado] of PLANTADAS) {
     let wf = WF(w), casou = true;
@@ -275,9 +286,19 @@ function fecho(m, texto) {
     if (vistos.has(f)) continue;
     let t; try { t = texto(f); } catch (e) { continue; }   // módulo local que não é .js de scripts/ (um .json, por exemplo)
     vistos.add(f);
-    for (const x of t.matchAll(/require\(\s*['"]\.\/([\w.-]+?)(?:\.js)?['"]\s*\)/g)) fila.push(x[1] + '.js');
+    for (const x of locais(f, t)) fila.push(x);
   }
   return vistos;
+}
+/* os require locais de um arquivo de scripts/ (`./x` e `../x`, em literal), resolvidos pela pasta DELE e dados como caminho relativo a
+   scripts/ (`manutencao/gerador/folha.js`); o que sairia de scripts/ fica de fora. O require por caminho montado (`path.join`) não se lê */
+function locais(f, t) {
+  const r = [];
+  for (const x of t.matchAll(/require\(\s*['"](\.\.?\/[\w./-]+?)(?:\.js)?['"]\s*\)/g)) {
+    const n = path.posix.normalize(path.posix.join(path.posix.dirname(f), x[1]));
+    if (n !== '..' && !n.startsWith('../')) r.push(n + '.js');
+  }
+  return r;
 }
 function semComentario(wf) { return wf.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n') + '\n'; }
 
@@ -371,7 +392,7 @@ function fiacao(wf, gens, texto, leitores) {
       vistos.add(f);
       let t; try { t = texto(f); } catch (e) { continue; }   // módulo local que não é .js de scripts/ (um .json, por exemplo)
       if (CHAVE_RE.test(t)) p.push(f + (f === m ? '' : ' (alcançado por ' + m + ')') + ' ainda depende da chave');
-      for (const x of t.matchAll(/require\(\s*['"]\.\/([\w.-]+?)(?:\.js)?['"]\s*\)/g)) fila.push(x[1] + '.js');
+      for (const x of locais(f, t)) fila.push(x);
     }
   }
   // gravador: carrega a lib-conteiner e abre por ela (direto, ou guardada numa variável: `const LC = require(...)`, `LC.conteiner(`)

@@ -1,0 +1,111 @@
+{
+ "lote": "cronograma-wecom",
+ "nota": "Arquivos copiados do lote; a origem manda. A cópia do desenho (fonte_cronograma) é refeita quando a página Gestão da Manutenção do SIGO muda.",
+ "arquivos": [
+  {
+   "arquivo": ".github/workflows/manutencao.yml",
+   "sha256": "89486ed50eca0b0a6f2024c88d61d437240fd31150beb043f5f7912aadfe6d58",
+   "bytes": 5268
+  },
+  {
+   "arquivo": "scripts/ensaio-manutencao-blobs.js",
+   "sha256": "c42f64c43c572fdb816002628570ba40427bb7017bbca129027027cbbf81ea72",
+   "bytes": 10848
+  },
+  {
+   "arquivo": "scripts/manutencao-blobs.js",
+   "sha256": "9011a113e51cca8d75cb34dfd14e8b4064e57cb1b9cfd2060428e5a1b9f8b345",
+   "bytes": 8424
+  },
+  {
+   "arquivo": "scripts/manutencao/ensaio/duble_programacao.js",
+   "sha256": "419a4109ba5f5e5d3b4e4f2c1d67320f6590a5496e39fe011d93f742901bed76",
+   "bytes": 1970
+  },
+  {
+   "arquivo": "scripts/manutencao/ensaio/duble_wecom.js",
+   "sha256": "1d37d59cefe09936f8086d56032af20f55365849931f46b9b2e2f3284a6fc830",
+   "bytes": 4209
+  },
+  {
+   "arquivo": "scripts/manutencao/ensaio/ensaio.js",
+   "sha256": "4b2532668346bc5c3abc8c5de4f3a5d951e25846d950f9612ba9379c0afd4e9b",
+   "bytes": 30166
+  },
+  {
+   "arquivo": "scripts/manutencao/envio/programacao_envio.js",
+   "sha256": "1c639255c03fa9aaf7a74a31e098ac4d6f70b0bc7a80ba31befbb479fa4bc3ef",
+   "bytes": 11695
+  },
+  {
+   "arquivo": "scripts/manutencao/fonte_cronograma/acervo/cai/index.html",
+   "sha256": "71e0fa8a69084383e7a1c7710b2cbb78d9058b90f56db9da7ff71d1036d9dc9a",
+   "bytes": 735
+  },
+  {
+   "arquivo": "scripts/manutencao/fonte_cronograma/fonte/bloco.js",
+   "sha256": "879737c1e99638b49fc403ed7daab38dbafe0591fd0798666034925ccc0598b2",
+   "bytes": 21767
+  },
+  {
+   "arquivo": "scripts/manutencao/fonte_cronograma/fonte/crt_en.js",
+   "sha256": "ef7db52f66bbc80eabdf0db526a35084a9ecb126468dcfb64ccec0bd7b12975b",
+   "bytes": 1961
+  },
+  {
+   "arquivo": "scripts/manutencao/fonte_cronograma/fonte/crt_pt.js",
+   "sha256": "5d228bea4522f683a5f87d43cabba94c39628877903a6907d2c4ad2b1ec17abe",
+   "bytes": 2076
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/cola_antes.js",
+   "sha256": "3249cd8209ceef1cade124cb385671b4b7f358f4009c75fe46df4cf67510034c",
+   "bytes": 2359
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/cola_depois.js",
+   "sha256": "1ec535b4b340b59f46dc0a8e3922d1ef595d32a3492a56f48404e5c543c0e67f",
+   "bytes": 8689
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/conferencia.js",
+   "sha256": "ec46330756045d0370cbe298cc07d2c89649b0e96700fc082b1f55be36489501",
+   "bytes": 11349
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/folha.js",
+   "sha256": "70a7a4b7dcd32ec48b57e41f25b8c09aad999a25cbf729fbfd12f452f98c8cd2",
+   "bytes": 5413
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/gera.js",
+   "sha256": "a3c944421f383a4e5b674a2ccb02bc93855ef235b1af0e9a1fee20d6da94d791",
+   "bytes": 8624
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/logo_intrepid.png",
+   "sha256": "c624bd3c5c2c027b8dd9556841d95cc2bfeabd819fa235fe61802310b0483183",
+   "bytes": 11360
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/programa.js",
+   "sha256": "d1f47cb36d766bd4522a5963304cd7582c4d18cb0a4ccf3b41bbf90b201d8852",
+   "bytes": 3960
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/rende.js",
+   "sha256": "35ee4e2af793b6c4201685f7ccc29070f9dc2f397fa5563c24a3e7d12ffea72c",
+   "bytes": 5295
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/resumo.js",
+   "sha256": "b0e95ea94d53328130f5afd82d2180c3b774b1489a0d75be0f3960e5e7f59285",
+   "bytes": 2483
+  },
+  {
+   "arquivo": "scripts/manutencao/gerador/retrato_le.js",
+   "sha256": "3fd2f30a1d219db5c4aea5081144e67aef182878a52cd95923d6b2aa8115fe05",
+   "bytes": 2644
+  }
+ ]
+}

@@ -1,0 +1,84 @@
+# Programação de manutenção para o grupo do WeCom (lote cronograma-wecom): gera a folha (gráfico de segunda a sexta e lista de equipes; a
+# folha do mês na última sexta antes do mês; português e inglês) em PNG e PDF e a deixa em dados/manutencao/<segunda>/. NÃO envia nada:
+# quem envia é o Function App (timer manutencaoEnvio), com o endereço do robô na configuração dele, e só com o modo de envio ligado lá.
+# Cada rodada decide sozinha, pelo relógio de Brasília, o que gerar (scripts/manutencao/gerador/programa.js · alvos): de segunda a sexta a
+# semana CORRENTE (o reenvio, quando a programação muda); de sexta 16:00 (fim da reunião de manutenção) a domingo a semana SEGUINTE.
+# Rodar de novo não repete nada: a folha igual à que já está no contêiner não sobe, e o envio é reservado uma vez só no Function App.
+# 🔴 O retrato da Programação leva o nome abreviado da dupla de cada serviço: nenhum passo imprime o retrato, e este workflow não guarda
+#    artefato nem cache de nada que desce do armazenamento.
+name: manutencao
+on:
+  schedule:
+    - cron: '3,18,33,48 19 * * 5'   # sexta 16:03, 16:18, 16:33 e 16:48 de Brasília (a folha da semana seguinte sai a partir das 16:00)
+    - cron: '7,37 20,21 * * 5'      # sexta 17:07 a 18:37: o agendador do GitHub atrasa de 30 a 90 min; a janela cobre
+    - cron: '13 11-21 * * 1-5'      # dia útil, de hora em hora das 08:13 às 18:13 de Brasília: a semana corrente (reenvio só se mudou)
+    - cron: '23 13,19 * * 0,6'      # sábado e domingo 10:23 e 16:23: recupera a sexta que falhou
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: manutencao-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  manutencao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Fora do main o Entra recusa a credencial federada com um erro que parece credencial quebrada: este passo FALHA antes, dizendo a
+      # causa. A ref vem da variável de ambiente, nunca interpolada no script.
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: '22' }
+      - name: Pacotes
+        run: npm i @azure/storage-blob@12
+      # A folha pede "Calibri, Carlito": no Linux a Carlito tem a métrica da Calibri. Sem ela o Chrome cai noutra fonte e o texto muda de
+      # largura; por isso a falta da fonte FALHA aqui, antes de qualquer folha.
+      - name: Fonte Carlito
+        timeout-minutes: 4
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=3
+          sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 fonts-crosextra-carlito
+          fc-list | grep -qi 'carlito' || { echo "::error::a fonte Carlito nao foi instalada"; exit 1; }
+      - name: Ensaio · transporte (sem rede)
+        run: node scripts/ensaio-manutencao-blobs.js
+      - name: Entradas
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/manutencao-blobs.js baixa "$RUNNER_TEMP/mn"
+      # O ensaio da folha roda ANTES do produto, em toda execução, sobre o recorte congelado do cronograma (não depende do cronograma do
+      # dia) e com a conversão pelo Chrome daqui. Reprovado, nada é gerado nem sobe.
+      - name: Ensaio · folha (regras, plantios e conversão)
+        id: ensaio
+        timeout-minutes: 6
+        env:
+          CAI_FIXO: ${{ runner.temp }}/mn/cai_fixo.json
+          CRONOGRAMA_FONTE: ${{ github.workspace }}/scripts/manutencao/fonte_cronograma
+          CHROME: google-chrome
+        run: node scripts/manutencao/ensaio/ensaio.js --pipeline --com-imagem
+      - name: Folha
+        id: folha
+        timeout-minutes: 6
+        env:
+          CAI_JSON: ${{ runner.temp }}/mn/cai.json
+          CRONOGRAMA_FONTE: ${{ github.workspace }}/scripts/manutencao/fonte_cronograma
+          CHROME: google-chrome
+        run: node scripts/manutencao/gerador/gera.js --pipeline --prog "$RUNNER_TEMP/mn/retrato.json" --saida "$RUNNER_TEMP/mn/saida"
+      # Se a folha de UMA semana não conferiu, o passo Folha sai vermelho, mas a semana que conferiu sobe (só sobe pasta com resumo).
+      - name: Saidas
+        if: ${{ !cancelled() && steps.ensaio.outcome == 'success' && (steps.folha.outcome == 'success' || steps.folha.outcome == 'failure') }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        # A folha "não lida" sobe (assim o envio não usa equipe velha), e DEPOIS o veredito deixa a rodada vermelha: Programação não lida
+        # é defeito a ver. O veredito não usa o armazenamento; fica neste passo porque é o mesmo script (a credencial só vive onde ele roda).
+        run: |
+          node scripts/manutencao-blobs.js sobe "$RUNNER_TEMP/mn"
+          node scripts/manutencao-blobs.js veredito "$RUNNER_TEMP/mn"
