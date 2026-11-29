@@ -29,8 +29,8 @@ jobs:
   gen:
     runs-on: ubuntu-latest
     # 🔐 SEM A CHAVE DA CONTA (plano OIDC, etapa 4, 26/10/2026). Os passos que gravam levam o OIDC do proprio job: AZURE_CLIENT_ID e
-    #    AZURE_TENANT_ID no env DO PASSO (identificadores, nao credenciais; as do relogio-deploy). Os dois vigias so leem, mas
-    #    conteineres privados (backup-dados-scada, inversores-raw) que a SAS de leitura nao cobre: por isso vao pelo OIDC.
+    #    AZURE_TENANT_ID no env DO PASSO (identificadores, nao credenciais; as do relogio-deploy). O vigia do cofre so le, mas
+    #    um conteiner privado (backup-dados-scada) que a SAS de leitura nao cobre: por isso vai pelo OIDC.
     #    O ensaio sem rede fica sem credencial nenhuma, de proposito.
     #    O `id-token: write` ja esta no `permissions` do topo (o canal de e-mail), com `issues: write`.
     timeout-minutes: 15
@@ -98,32 +98,7 @@ jobs:
           MAIL_PARA: ${{ vars.MAIL_PARA }}
         run: node scripts/gen-scada-db-vigia.js
 
-      # 🔴 O `inversores-raw` e a intake da pagina de Inversores, e ate 02/09/2026 ninguem o
-      #    vigiava — a mesma cegueira que deixou a solarimetria tres dias atras sem nada ficar
-      #    vermelho. Limiar proprio (170/336 h), MEDIDO no proprio container: la o deposito e
-      #    humano, ~2 por semana, e as 50 h do SCADA acenderiam quase sempre.
-      #
-      # ⚠️ So na rodada das 11:30 UTC. O container recebe ~2 arquivos por semana; tres verificacoes
-      #    por dia sobre um limiar de 7 dias nao acrescentam nada. Duas origens contam como essa rodada:
-      #    o cron das 11:30 entregue pelo agendador do GitHub (traz `github.event.schedule`, com qualquer
-      #    atraso), e o dispatch, que e como o relogio dispara (pontual, sem o cron), feito antes das 15 UTC.
-      #    So o primeiro valia, e o passo era pulado nos dias em que so o relogio rodava. Os crons de 17 e
-      #    21 UTC atrasados chegam com o schedule deles e ficam fora. Nos dias em que o GitHub tambem
-      #    entrega o das 11:30, o vigia roda duas vezes: com a intake em alerta, sao dois avisos no dia.
-      #    Para medir fora da rodada: `RAW_CONTAINER=inversores-raw MODO=medir node scripts/gen-scada-intake-watchdog.js`.
-      - name: A rodada e a das 11:30 UTC?
-        id: rodada
-        if: always()
-        run: echo "manha=$([ "$(date -u +%H)" -lt 15 ] && echo 1 || echo 0)" >> "$GITHUB_OUTPUT"
-      - name: Vigia da intake dos Inversores
-        if: always() && (github.event.schedule == '30 11 * * *' || (github.event_name == 'workflow_dispatch' && steps.rodada.outputs.manha == '1'))
-        env:
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          RAW_CONTAINER: inversores-raw
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          AZ_MAIL_TENANT_ID: ${{ vars.AZ_MAIL_TENANT_ID }}
-          AZ_MAIL_CLIENT_ID: ${{ vars.AZ_MAIL_CLIENT_ID }}
-          MAIL_DE: ${{ vars.MAIL_DE }}
-          MAIL_PARA: ${{ vars.MAIL_PARA }}
-        run: node scripts/gen-scada-intake-watchdog.js
+      # inversores-raw-vigia (29/11/2026): o vigia da intake dos Inversores SAIU daqui. Desde a virada de 24/11 as trocas sao lancadas
+      #    no SIGO e o `gen-inversores` le o arquivo do SIGO (lote inversores-sigo); a planilha parou e a tarefa que a copiava para o
+      #    `inversores-raw` foi desativada em 25/11. Sem deposito novo, o vigia (170/336 h) alarmaria todo dia a partir de ~01/12.
+      #    O script continua servindo o `inversores-raw` no MODO=medir e no ensaio; voltar o passo e voltar este bloco (git log).
