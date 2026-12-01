@@ -392,5 +392,15 @@ planta('extracao antiga entra', [['gen', 'const out = { aceito: DB.METODOS_ACEIT
 planta('guarda de escala do banco calada', [['gen', '      if (!(m < tol)) throw new Error(\'trafo \' + t + \' \' + k + \': o banco difere', '      if (false) throw new Error(\'trafo \' + t + \' \' + k + \': o banco difere']], 'okBancoEscala', ['normal', 'banco_escala']);
 planta('linha de outro dia aceita no banco', [['gen', '      if (diaDe(ms) !== dia) throw new Error(', '      if (false) throw new Error(']], 'okBancoDia', ['normal', 'banco_dia']);
 
+// lote trafo-pilha (01/12/2026): Math.max(...serie) estourou a pilha com ~123 mil instantes (Node 20 do job) e o trafo parou em 20/11.
+// Regra: antes do bloco diario (baldes de um dia, <= 288 valores) nenhum maximo/minimo por espalhamento; o laco aguenta 500 mil.
+const semEspalhar = (src) => !/Math\.(max|min)\(\.\.\./.test(src.split('const diario = ')[0]);
+ok(semEspalhar(srcG), 'serie inteira sem Math.max/min(...) (pilha)');
+ok(!semEspalhar(srcG.split('const mx = maxA(ss);').join('const mx = Math.max(...ss);')), 'plantio: Math.max(...ss) de volta reprova');
+{ const grande = Array.from({ length: 500000 }, (_, i) => (i * 7919) % 100003);
+  const m = /const maxA = [^\n]+\nconst minA = [^\n]+/.exec(srcG);
+  const f = m ? new Function(m[0] + '\nreturn [maxA, minA];')() : null;
+  ok(!!f && f[0](grande) === 100002 && f[1](grande) === 0, 'maxA/minA com 500 mil valores'); }
+
 console.log(falhas ? '\n' + falhas + ' FALHA(S)' : '\nensaio-trafo: tudo ok');
 process.exit(falhas ? 1 : 0);

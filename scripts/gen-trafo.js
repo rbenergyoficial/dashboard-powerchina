@@ -155,6 +155,10 @@ const num = (v) => {
 };
 const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
 const media = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+// 🔴 maximo e minimo por laco: o espalhamento no Math.max passa cada elemento como argumento e estoura a pilha com a serie inteira
+//   (~123 mil instantes em 21/11/2026: "Maximum call stack size exceeded", o trafo parou de publicar em 20/11)
+const maxA = (a) => a.reduce((m, x) => (x > m ? x : m), -Infinity);
+const minA = (a) => a.reduce((m, x) => (x < m ? x : m), Infinity);
 
 // ---------- carimbo de tempo ------------------------------------------------------------------
 // devolve o epoch em ms de Brasilia (UTC-3). Aceita as duas formas e so elas.
@@ -396,7 +400,7 @@ function confereFisica(serie) {
     // de ONAN ou de ONAF1 quer dizer que os ventiladores TEM de estar ligados naquela hora.
     const ss = serie.map((r) => (r[t] || {}).s).filter((x) => x != null);
     if (ss.length) {
-      const mx = Math.max(...ss);
+      const mx = maxA(ss);
       const est = Object.entries(PLACA.potencia_at_mva)
         .map(([n, v]) => n.toUpperCase() + ' ' + ((mx / v) * 100).toFixed(1) + '%').join(' · ');
       console.log('  carga ' + t + ': maximo ' + mx.toFixed(1) + ' MVA -> ' + est);
@@ -412,7 +416,7 @@ function confereFisica(serie) {
     for (const k of TEMPS) {
       const vs = serie.map((r) => (r[t] || {})[k]).filter((x) => x != null);
       if (!vs.length) { console.log('  guarda ' + t + ' ' + k + ': sem dado'); continue; }
-      const mx = Math.max(...vs), mn = Math.min(...vs);
+      const mx = maxA(vs), mn = minA(vs);
       // 🔴 histograma da PONTA BAIXA. O filtro de zero exato nao basta: leituras de 0,04 °C
       // passam e sao tao impossiveis quanto o zero. Em vez de inventar um piso, mede-se onde o
       // dado se separa — se ha um vao entre o amontoado do sensor mudo e o dado de verdade,
