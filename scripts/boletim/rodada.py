@@ -189,6 +189,16 @@ def saida_gh(**kv):
                 f.write(f'{k}={v}\n')
 
 
+def mes_aberto(executivo, ons, ultimo):
+    """boletim-mensal-dia-parcial (02/12/2026): o que falta para o mês de `ultimo` (o último dia) estar fechado: ([dias do Complexo ou do PPA
+    ausentes ou parciais na medição do executivo], [dias que o ONS não publicou]). A mesma regra da guarda do boletim_aprovado.py."""
+    mes, n = ultimo[:7], int(ultimo[8:])
+    dias = [f'{mes}-{i:02d}' for i in range(1, n + 1)]
+    ok = {(r.get('ufv'), r.get('dia')) for r in (executivo or {}).get('serie_dia_ufv') or []
+          if r.get('liq_mwh') is not None and not r.get('parcial')}
+    return [d for d in dias if ('Complexo', d) not in ok or ('PPA', d) not in ok], [d for d in dias if d not in ons]
+
+
 def recupera_mensal(rec, agora, executivo, ons, ons_ruins, indice, render, erros):
     """boletim-recupera-mensal (humano, 22/11/2026: o mensal de outubro nunca saiu, porque o pipeline entrou no ar em 08/11, a rodada só
     recupera o mensal até o dia TETO_MENSAL_DIA e a semeadura marcou mensal:2026-10-31 como enviado à mão). O mensal de um mês FECHADO,
@@ -289,6 +299,12 @@ def main():
                 raise RuntimeError(f'há o que gerar ({modo} {dia}) e as entradas pesadas não foram baixadas')
             if ons_ruins:
                 raise RuntimeError('arquivo do ONS ilegível: ' + ', '.join(sorted(ons_ruins)))
+            if modo == 'mensal' and agora.day < F.TETO_MENSAL_DIA:
+                med, sem = mes_aberto(executivo, ons, dia)
+                if med or sem:   # boletim-mensal-dia-parcial: espera sem erro; no dia do teto a guarda do gerador recusa e a rodada sai vermelha
+                    print(f'mensal de {dia[:7]} espera o mês fechado (até o dia {F.TETO_MENSAL_DIA}): medição sem {", ".join(med) or "—"} · '
+                          f'ONS sem {", ".join(sem) or "—"}')
+                    continue
             resumo, guardado, sobra, pasta = gera('mensal' if modo == 'mensal' else 'diario', dia, render)
             feitos_i, novos_i, erros_i = list(F.marca(modo, dia, sobra, ons)), [], []
             if sobra:

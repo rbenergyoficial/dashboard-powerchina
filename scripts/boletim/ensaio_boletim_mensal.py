@@ -1,0 +1,156 @@
+# -*- coding: utf-8 -*-
+"""Ensaio do lote boletim-mensal-dia-parcial (02/12/2026). Sem rede e sem Chrome.
+O mensal de nov/26 saiu em 01/12 17:37 com 30/11 ainda parcial na medição: 29 dias somados como "mês fechado" (61.084,88 em vez de
+63.835,75 MWh) e o impedido sem o ONS de 30/11. Cada caso roda o boletim_aprovado.py (pelo prepara.py) sobre a forja do ensaio_boletim.py
+estendida a outubro e novembro inteiros; cada trava tem um PLANTIO (o código sem ela) que tem de reprovar.
+    python ensaio_boletim_mensal.py     sai 0 = aprovado; 1 = algum caso falhou ou algum plantio passou"""
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+import ensaio_boletim as EB  # noqa: E402  (a forja)
+import prepara as P  # noqa: E402
+
+OUT = [f'2026-10-{i:02d}' for i in range(1, 32)]
+NOV = [f'2026-11-{i:02d}' for i in range(1, 31)]
+APROVADO = io.open(os.path.join(AQUI, 'boletim_aprovado.py'), encoding='utf-8').read()
+RODADA = io.open(os.path.join(AQUI, 'rodada.py'), encoding='utf-8').read()
+TRADUZ = io.open(os.path.join(AQUI, 'traduz_en.py'), encoding='utf-8').read()
+
+
+def mexe_exec(d, f):
+    p = os.path.join(d, 'executivo.json')
+    e = json.load(open(p, encoding='utf-8'))
+    for r in e['serie_dia_ufv']:
+        f(r)
+    json.dump(e, open(p, 'w', encoding='utf-8'))
+
+
+def parcial30(d):
+    mexe_exec(d, lambda r: r.update(parcial=True) if r['dia'] == '2026-11-30' else None)
+
+
+def sem30(d):
+    mexe_exec(d, lambda r: r.update(liq_mwh=None) if r['dia'] == '2026-11-30' else None)
+
+
+def roda(src, modo, dia, mexe=None, pub=None):
+    """(código de saída, stderr, resumo | None, html | None) do boletim sobre a forja de out e nov"""
+    EB.DIAS_ = OUT + NOV
+    with tempfile.TemporaryDirectory() as d:
+        EB.forja(d, iqony=None, pub=OUT + NOV if pub is None else pub)
+        if mexe:
+            mexe(d)
+        io.open(os.path.join(d, 'boletim_ci.py'), 'w', encoding='utf-8').write(P.branco(P.prepara(src)))
+        env = dict(os.environ, BOLETIM_DIR=d, BOLETIM_LOGO=os.path.join(AQUI, 'logo_intrepid_800.png'), TEMA='claro', PYTHONPATH=AQUI,
+                   PYTHONIOENCODING='utf-8')
+        r = subprocess.run([sys.executable, os.path.join(d, 'boletim_ci.py'), modo, dia], cwd=d, env=env, capture_output=True, text=True,
+                           encoding='utf-8', timeout=180)
+        base = 'diario' if modo == 'diario' else 'mensal_' + dia[:7]
+        pr, ph = os.path.join(d, base + '_claro_resumo.json'), os.path.join(d, base + '_claro.html')
+        res = json.load(open(pr, encoding='utf-8')) if os.path.exists(pr) else None
+        html = open(ph, encoding='utf-8').read() if os.path.exists(ph) else None
+        return r.returncode, r.stderr, res, html
+
+
+def soma(u):
+    """o total da forja em novembro: 2000 + 100 × índice do dia (o PPA é 60%)"""
+    t = sum(2000.0 + 100 * (len(OUT) + i) for i in range(len(NOV)))
+    return t * .6 if u == 'PPA' else t
+
+
+def recusou(r, *trechos):
+    return r[0] != 0 and r[2] is None and 'RECUSADO' in r[1] and all(t in r[1] for t in trechos)
+
+
+def mes_aberto(src):
+    m = {'__name__': 'rodada_x'}
+    i = src.index('def mes_aberto(')
+    exec(src[i:src.index('\ndef ', i + 5)], m)
+    return m['mes_aberto']
+
+
+def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ):
+    falhas = []
+    ok = lambda c, msg: falhas.append(msg) if not c else None
+    quer = lambda k: so is None or k in so
+    if quer('completo'):
+        r = roda(src, 'mensal', '2026-11-30')
+        ok(r[0] == 0 and r[2], 'mês completo: o mensal tem de sair (%s)' % r[1][-300:])
+        if r[2]:
+            ok(abs(r[2]['complexo']['tot'] - soma('Complexo')) < .01, 'mês completo: Complexo %s ≠ soma dos 30 dias %s' % (r[2]['complexo']['tot'], soma('Complexo')))
+            ok(abs(r[2]['ppa']['tot'] - soma('PPA')) < .01, 'mês completo: PPA %s ≠ soma dos 30 dias %s' % (r[2]['ppa']['tot'], soma('PPA')))
+            for u in ('Complexo', 'PPA'):
+                rot = 'realizado ' + f'{soma(u):,.0f}'.replace(',', '.') + ' MWh'
+                ok(rot in r[3], 'mês completo: a curva do %s não diz "%s"' % (u, rot))
+    if quer('parcial'):
+        ok(recusou(roda(src, 'mensal', '2026-11-30', parcial30), 'não está fechado', '2026-11-30'), 'mensal com 30/11 parcial tem de ser RECUSADO')
+    if quer('ausente'):
+        ok(recusou(roda(src, 'mensal', '2026-11-30', sem30), '2026-11-30'), 'mensal sem a medição de 30/11 tem de ser RECUSADO')
+    if quer('ons'):
+        ok(recusou(roda(src, 'mensal', '2026-11-30', pub=OUT + NOV[:-1]), 'ONS sem o dia: 2026-11-30'), 'mensal sem o ONS de 30/11 tem de ser RECUSADO')
+    if quer('diario_parcial'):
+        ok(recusou(roda(src, 'diario', '2026-11-30', parcial30), 'o dia 2026-11-30 não está fechado'), 'diário de 30/11 parcial tem de ser RECUSADO')
+    if quer('diario_ausente'):
+        ok(recusou(roda(src, 'diario', '2026-11-30', sem30), 'o dia 2026-11-30 não está fechado'), 'diário de 30/11 sem medição tem de ser RECUSADO')
+    if quer('diario_ok'):
+        r = roda(src, 'diario', '2026-11-29', pub=OUT + NOV[:-1])   # o diário não espera o ONS (boletim-ons-pendente)
+        ok(r[0] == 0 and r[2] and abs(r[2]['complexo']['tot'] - (soma('Complexo') - 2000.0 - 100 * 60)) < .01,
+           'diário de 29/11 com o mês fechado até 29 tem de sair com 29 dias (%s)' % r[1][-300:])
+    if quer('rodada'):
+        f = mes_aberto(rod)
+        ex = lambda parc: {'serie_dia_ufv': [{'ufv': u, 'dia': x, 'liq_mwh': 1.0, 'parcial': parc and x == '2026-11-30'} for u in ('Complexo', 'PPA') for x in NOV]}
+        ok(f(ex(False), set(NOV), '2026-11-30') == ([], []), 'rodada: mês completo não espera')
+        ok(f(ex(True), set(NOV), '2026-11-30') == (['2026-11-30'], []), 'rodada: 30/11 parcial espera')
+        ok(f(ex(False), set(NOV[:-1]), '2026-11-30') == ([], ['2026-11-30']), 'rodada: sem o ONS de 30/11 espera')
+        ok(f({'serie_dia_ufv': ex(False)['serie_dia_ufv'][:-1]}, set(NOV), '2026-11-30') == (['2026-11-30'], []), 'rodada: PPA sem 30/11 espera')
+    if quer('ingles'):
+        T = {'__name__': 'traduz_x'}
+        exec(compile(tr, 'traduz_x', 'exec'), T)
+        en = lambda x: T['num_en'](T['frase_en'](T['data_en'](x)))
+        a = en('Melhor dia: 06/11 com 3.068,07 MWh, 4º maior desde set/2025. 17 de 30 dias acima da meta diária.')
+        ok('4th largest since Sep 2025' in a and not T['RESTO'].search(a), 'inglês: o melhor dia sai %r' % a)
+        b = en('Complexo fechou com 63.835,75 MWh, 103,0% da meta; 2,5% abaixo de 10/2026.')
+        ok('2.5% below Oct 2026' in b, 'inglês: a comparação com o mês anterior sai %r' % b)
+        ok(T['RESTO'].search('3º x') and T['RESTO'].search('Best day, the third maior desde Sep 2025'), 'inglês: a guarda não pega o ordinal que sobrou em português')
+    return falhas
+
+
+# cada plantio arranca uma trava e diz qual caso tem de reprovar
+PLANTIOS = [
+    ('guarda arrancada', 'gerador', 'if _ABERTOS or _SEM_ONS:', 'if False:', ('parcial',)),
+    ('guarda sem o ONS', 'gerador', "_SEM_ONS = [d for d in dias_mes if d not in ONS_DIAS] if MODO == 'mensal' else []", '_SEM_ONS = []', ('ons',)),
+    ('diário aceita o dia ausente', 'gerador', "(MODO == 'mensal' or d == DIA)", "MODO == 'mensal'", ('diario_ausente',)),
+    ('rodada não vê o parcial', 'rodada', "if r.get('liq_mwh') is not None and not r.get('parcial')}", "if r.get('liq_mwh') is not None}", ('rodada',)),
+    ('rodada não vê o ONS', 'rodada', '[d for d in dias if d not in ons]', '[]', ('rodada',)),
+    ('tradutor sem o ordinal', 'traduz', "if m.group(2).lower() in MES_PT3 else m.group(0)", "if False else m.group(0)", ('ingles',)),
+    ('guarda sem maior/desde', 'traduz', '|geração|maior|desde)', '|geração)', ('ingles',)),
+]
+
+
+def main():
+    falhas = casos()
+    for f in falhas:
+        print('FALHA:', f)
+    ruim = bool(falhas)
+    for nome, onde, de, para, so in PLANTIOS:
+        alvo = {'gerador': APROVADO, 'rodada': RODADA, 'traduz': TRADUZ}[onde]
+        if alvo.count(de) != 1:
+            print('FALHA: plantio "%s": a âncora casou %d vezes' % (nome, alvo.count(de)))
+            ruim = True
+            continue
+        alvo = alvo.replace(de, para)
+        f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo)}[onde], so=so)
+        print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
+        ruim |= not f
+    print('REPROVADO' if ruim else 'APROVADO (9 casos, %d plantios reprovam)' % len(PLANTIOS))
+    sys.exit(1 if ruim else 0)
+
+
+if __name__ == '__main__':
+    main()

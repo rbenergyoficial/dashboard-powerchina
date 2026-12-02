@@ -199,7 +199,7 @@ def curva(u, r, W=420, H=200):
   {'' if fechado else f'<line x1="{X(n):.1f}" y1="{Y(a):.1f}" x2="{X(NT):.1f}" y2="{Y(p_fim):.1f}" stroke="{mix(c,65)}" stroke-width="1.5" stroke-dasharray="2 4"/>'}
   <path d="{path} L {X(n):.1f} {Y(0):.1f} Z" fill="{mix(c,20)}"/><path d="{path}" stroke="{mix(c,85)}" stroke-width="2" fill="none"/>
   <circle cx="{X(n):.1f}" cy="{Y(a):.1f}" r="4" fill="{c}"/>
-  <text x="{X(NT)-6:.1f}" y="{yp:.1f}" text-anchor="end" class="sv-ax" fill="{rot(c)}">{'realizado' if fechado else 'projeção'} {nf(p_fim,0)} MWh</text>
+  <text x="{X(NT)-6:.1f}" y="{yp:.1f}" text-anchor="end" class="sv-ax" fill="{rot(c)}">{'realizado' if fechado else 'projeção'} {nf(a if fechado else p_fim,0)} MWh</text>
   <text x="{X(0)}" y="{H-4}" class="sv-ax">01/{MES[5:]}</text><text x="{X(NT)}" y="{H-4}" text-anchor="end" class="sv-ax">{NT}/{MES[5:]}</text></svg>
   <div class="mini-n"><b>{nf(a,2)}</b> MWh {'no mês' if fechado else 'até ' + ddmm(DIA)} · {('sobra ' + nf(a-mm,2)) if a >= mm else ('falta ' + nf(mm-a,2))} MWh</div>'''
 
@@ -699,6 +699,17 @@ def card_limitado(dia, o):
     return kpi(CORTE, 'Limitação do ONS no dia', '0,0', 'h', 'sem limite do ONS no dia')
 
 dias_mes = [f'{MES}-{i:02d}' for i in range(1, D + 1)]
+# boletim-mensal-dia-parcial (02/12/2026): o mensal de nov/26 saiu em 01/12 17:37 com 30/11 ainda PARCIAL no executivo (a medição do dia não
+# tinha fechado) e o meta_mes o descartou em silêncio: 29 dias somados como "mês fechado" (61.084,88 em vez de 63.835,75 MWh; 98,5% em vez de
+# 103,0%), o impedido sem o ONS de 30/11 e o diário de 30/11 com o mês sem o próprio dia. Dia do período fora da medição fechada = RECUSADO:
+# parcial em qualquer dia do período; ausente no dia do diário e em qualquer dia do mensal; no mensal, também o dia que o ONS não publicou.
+_ABERTOS = sorted({d for u in ('Complexo', 'PPA') for d in dias_mes
+                   if ((u, d) in LIQ and LIQ[(u, d)][2]) or ((u, d) not in LIQ and (MODO == 'mensal' or d == DIA))})
+_SEM_ONS = [d for d in dias_mes if d not in ONS_DIAS] if MODO == 'mensal' else []
+if _ABERTOS or _SEM_ONS:
+    raise SystemExit('RECUSADO: ' + ('o mês %s não está fechado' % MES if MODO == 'mensal' else 'o dia %s não está fechado' % DIA)
+                     + (' · medição sem o dia fechado: ' + ', '.join(_ABERTOS) if _ABERTOS else '')
+                     + (' · ONS sem o dia: ' + ', '.join(_SEM_ONS) if _SEM_ONS else ''))
 cx, pp = meta_mes('Complexo'), meta_mes('PPA')
 imp_mes = sum(SD.get(d, {}).get('cortado_mwh', 0) or 0 for d in dias_mes)
 hr_mes = sum(SD.get(d, {}).get('horas_restricao', 0) or 0 for d in dias_mes)

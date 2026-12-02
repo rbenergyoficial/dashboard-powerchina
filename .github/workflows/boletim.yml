@@ -56,6 +56,7 @@ jobs:
         id: ensaio
         run: |
           python3 scripts/boletim/ensaio_boletim.py --sem-imagem
+          python3 scripts/boletim/ensaio_boletim_mensal.py   # boletim-mensal-dia-parcial: o mês só fecha com todos os dias
           python3 scripts/boletim/ensaio_desempenho_envio.py
           node scripts/ensaio-boletim-blobs.js
       - name: Entradas leves

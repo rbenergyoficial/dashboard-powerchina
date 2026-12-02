@@ -62,7 +62,7 @@ F = {
  'previsão de bater:': 'forecast to reach:', 'no ritmo atual não bate no mês': 'at the current pace it misses this month', 'faltaram': 'short by',
  'dia fechado · evolução de': 'closed day · progress of', 'mês fechado': 'closed month', 'gerado no SIGO em': 'generated in SIGO on',
  'energia líquida · Valor Garantido': 'net energy · Guaranteed Value', 'da meta do mês': 'of month target', 'acima da meta do dia': 'above the day target',
- 'acima da meta diária': 'above the daily target', 'acima da meta': 'above target', 'abaixo da meta': 'below target', 'da meta': 'of target',
+ 'acima da meta diária': 'above the daily target', 'abaixo de': 'below', 'acima da meta': 'above target', 'abaixo da meta': 'below target', 'da meta': 'of target',
  'Complexo fechou com': 'The complex closed with', 'PPA fechou com': 'PPA closed with', 'ONS limitou a usina por': 'The ONS limited the complex for',
  'ONS impediu': 'The ONS curtailed', 'estimativa de': 'estimated at', 'não gerados.': 'not generated.', 'com o limite do ONS': 'with ONS limit',
  'h com limite do ONS, de': 'h with ONS limit, from', 'limite mínimo': 'minimum limit', 'pico de': 'peak of', 'medição de 30 min': '30-min metering',
@@ -100,10 +100,19 @@ def num_en(t):
     return re.sub(r'(?<![\d.,])\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\d])|(?<![\d.,])\d+,\d+(?![\d])', f, t)
 
 ORDEM = sorted(F, key=len, reverse=True)
+MES_PT3 = [m[:3] for m in MES_PT]
+
+
+def ordinal(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
 def frase_en(t):
     t = re.sub(r'Dia a dia de (\w+) · Complexo', '\x00' + r'\1 day by day · Complex' + '\x01', t)
     t = re.sub(r'Dia a dia de (\w+) por usina', '\x00' + r'\1 day by day, by plant' + '\x01', t)
     t = re.sub(r'Meta de (\w+) · resultado', '\x00' + r'\1 target · result' + '\x01', t)
+    # boletim-mensal-dia-parcial (02/12/2026): "4º maior desde set/2025" saía em português no mensal em inglês
+    t = re.sub(r'(\d+)º maior desde (\w{3})/(\d{4})', lambda m: ('\x00' + ordinal(int(m.group(1))) + ' largest since '
+               + MES[MES_PT3.index(m.group(2).lower())] + ' ' + m.group(3) + '\x01') if m.group(2).lower() in MES_PT3 else m.group(0), t)
     for pt in ORDEM:
         if len(pt) <= 3: continue
         # só fora dos trechos já traduzidos (senão "Local" casava dentro do inglês)
@@ -127,7 +136,7 @@ def traduz(src):
     s = ''.join(corpo).replace('lang="pt-BR"', 'lang="en"')
     return s
 
-RESTO = re.compile(r'[ãõçáéíóúâêô]|\b(?:de|do|da|dos|das|em|com|não|mês|dia|meta|usina|corte|geração)\b', re.I)
+RESTO = re.compile(r'[ãõçáéíóúâêôº]|\b(?:de|do|da|dos|das|em|com|não|mês|dia|meta|usina|corte|geração|maior|desde)\b', re.I)   # º, maior, desde: boletim-mensal-dia-parcial
 if __name__ == '__main__':
     ruim = 0
     for f in sys.argv[1:]:
