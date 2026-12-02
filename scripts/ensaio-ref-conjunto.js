@@ -109,6 +109,48 @@ R.forEach((x) => console.log('   ' + (x.ok ? 'ok ' : '🔴 ') + x.nome + ' -> ' 
 R.filter((x) => !x.ok).forEach((x) => f.push('a regra errou: ' + x.nome + ' (esperado ' + x.espera + ')'));
 if (R.length !== CASOS.length || R.length < 10) f.push('julgou ' + R.length + ' caso(s), esperava ' + CASOS.length);
 
+/* O DIA LIBERADO PELO NOME (PROMOVER ref-dia-2611, 02/12/2026): 26/11 trouxe sete patamares quebrados (13:30-16:30), com o gref de
+   uma, duas ou tres usinas. As parcelas e os numeros do conjunto sao os REAIS do arquivo do operador (lidos em 02/12). O dia
+   declarado passa com os sete pela soma; o mesmo defeito em outro dia, o operador republicando outro numero, ou mais patamares
+   quebrados fora da declaracao no mesmo dia seguem parando o gerador. */
+const D26 = '2026-11-26', U9 = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'];
+const P26 = { 27: [46.79, 19.50, 39.66, 38.09, 48.42, 48.13, 10.98, 47.68, 6.69], 28: [46.62, 23.68, 40.10, 43.95, 44.51, 47.57, 11.66, 47.65, 8.68],
+  29: [45.22, 23.19, 37.44, 43.84, 43.75, 35.87, 11.46, 47.06, 8.49], 30: [44.09, 22.19, 36.31, 40.13, 21.70, 38.91, 9.74, 45.91, 6.73],
+  31: [40.33, 10.59, 28.26, 34.45, 30.43, 40.69, 6.53, 41.43, 5.39], 32: [31.50, 15.83, 23.31, 30.89, 30.31, 29.31, 6.67, 31.58, 5.63],
+  33: [16.91, 8.21, 13.78, 16.64, 16.63, 15.76, 3.28, 17.10, 2.92] };
+const C26 = { 27: ['0', '0', '298.481'], 28: ['46.623', '49.11', '310.766'], 29: ['45.217', '49.11', '303.064'], 30: ['44.087', '49.11', '254.643'],
+  31: ['46.864', '63.843', '227.651'], 32: ['54.006', '88.398', '189.663'], 33: ['28.404', '88.398', '95.871'] };
+function dia26(dia, muda) {
+  const refHora = { [dia]: {} }, cons = [];
+  U9.forEach((u, i) => { refHora[dia][u] = { ge: new Array(48).fill(0).map((_, k) => P26[k] ? P26[k][i] : (k >= 12 && k <= 35 ? r2(CAP[u] * 0.9 * Math.sin(Math.PI * (k - 11) / 25)) : 0)) }; });
+  for (let k = 0; k < 48; k++) {
+    const soma = r2(U9.reduce((a, u) => a + refHora[dia][u].ge[k], 0));
+    const [g, d, gr] = C26[k] || [String(soma), soma > 0 ? '343.482' : '0', String(r2(soma * 0.9))];
+    cons.push({ ts: dia + ' ' + hh(k) + ':00', gref: g, disp: d, ger: gr });
+  }
+  if (muda) muda(cons, refHora[dia]);
+  const ref = r2(U9.reduce((a, u) => a + refHora[dia][u].ge.reduce((s, x) => s + x, 0), 0) * 0.5);
+  return { cons, refHora, ref };
+}
+function julga2611(lib) {
+  const e = [];
+  const roda = (C, dia) => { const { grefDia, absorvidos, excesso } = lib.grefConjuntoPorDia(C.cons, C.refHora, { desde: '2026-03-01', usinas: U9, refDia: { [dia]: C.ref } });
+    return { absorvidos: absorvidos.length, para: Object.keys(excesso).length > 0 || lib.diasQueNaoFecham([{ dia, ref_mwh: C.ref }], grefDia).length > 0 }; };
+  const real = roda(dia26(D26), D26);
+  if (real.para || real.absorvidos !== 7) e.push('26/11 real: esperado passar com 7 pela soma, deu ' + (real.para ? 'para' : 'passa') + ' com ' + real.absorvidos);
+  const outroDia = roda(dia26('2026-11-27'), '2026-11-27');
+  if (!outroDia.para) e.push('o mesmo defeito em 27/11 (fora da declaracao) passou');
+  const repub = roda(dia26(D26, (cons) => { cons[28].gref = '100'; }), D26);
+  if (!repub.para) e.push('26/11 republicado (14:00 com outro gref) passou');
+  const mais = roda(dia26(D26, (cons, R) => { [20, 22, 24].forEach((k) => { cons[k].gref = String(R.M8.ge[k]); cons[k].disp = '49.105'; }); }), D26);
+  if (!mais.para) e.push('26/11 com mais tres patamares de uma parcela fora da declaracao passou (o teto sumiu no dia)');
+  if (lib.tetoDoDia(D26) !== lib.MAX_POR_DIA + 7 || lib.tetoDoDia('2026-11-27') !== lib.MAX_POR_DIA) e.push('tetoDoDia errado');
+  return e;
+}
+const R26 = julga2611(compila(src));
+R26.forEach((x) => f.push('o dia liberado errou: ' + x));
+console.log('   dia liberado pelo nome (26/11): ' + (R26.length ? R26.length + ' erro(s)' : 'passa com os 7 pela soma; outro dia, republicado e mais tres fora da declaracao param'));
+
 /* A CORRECAO DO CORTE (PROMOVER ref-parcela-corte, 11/10/2026): o detalhe por usina vira a mesma referencia que o gerador
    monta, a troca entra SO no patamar absorvido (gref = soma, disp nao publicada, marca), o corte do patamar passa a ser o
    da soma, e rodar a guarda de novo sobre o conjunto corrigido nao acha mais nada. */
@@ -265,6 +307,11 @@ const PLANTIOS = [
   ['a regra de 03/10 (so nenhuma parcela)', '(g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))', 'g === 0'],
   ['sem a condicao de fechamento', 'Math.abs(g - soma) > FOLGA_MW && (g === 0', '(g === 0'],
   ['troca e conta tambem no dia que fecha cru', 'if (c.troca != null && !naoFechaCru(c.dd)) c.troca = null;', ''],
+  ['ref-dia-2611: a declaracao sem conferir o gref', 'return p != null && Math.abs(num(g) - p) <= FOLGA_MW; };', 'return p != null; };'],
+  ['ref-dia-2611: a declaracao vale em qualquer dia', "const D = PELA_SOMA_DECLARADO[dd];", "const D = PELA_SOMA_DECLARADO['2026-11-26'];"],
+  ['ref-dia-2611: o declarado conta no teto', 'if (c.troca != null && !c.decl) nDia[c.dd]', 'if (c.troca != null) nDia[c.dd]'],
+  ['ref-dia-2611: o declarado esconde o teto do dia inteiro', 'if (c.troca != null && !c.decl) nDia[c.dd]', 'if (c.troca != null && !PELA_SOMA_DECLARADO[c.dd]) nDia[c.dd]'],
+  ['ref-dia-2611: sem a declaracao', 'if (decl) troca = soma;', ''],
 ];
 for (const [nome, de, para] of PLANTIOS) {
   const n = src.split(de).length - 1;
@@ -272,7 +319,7 @@ for (const [nome, de, para] of PLANTIOS) {
   const mut = src.replace(de, para);
   if (mut === src) { f.push('plantio "' + nome + '": o texto nao mudou'); continue; }
   const lm = compila(mut);
-  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm));
+  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm), julga2611(lm));
   console.log('   plantio "' + nome + '": ' + erros.length + ' caso(s) fora do esperado' + (erros.length ? ' (' + erros.join('; ') + ')' : ''));
   if (!erros.length) f.push('plantio "' + nome + '" passou em todos os casos — o ensaio nao o pega');
 }
@@ -368,7 +415,7 @@ function julgaProduto(E, B, lib) {
     else if (!(x.gref_publicado === 0 || x.soma_usinas >= x.gref_publicado + lib.FOLGA_MW)) e.push('lista: ' + x.ts + ' com o gref ACIMA da soma — nao e parcela que falta');
     const d = String(x.ts).slice(0, 10); porDia[d] = (porDia[d] || 0) + 1;
   }
-  Object.entries(porDia).forEach(([d, n]) => { if (n > lib.MAX_POR_DIA) e.push('lista: ' + n + ' patamares em ' + d + ', acima do teto ' + lib.MAX_POR_DIA); });
+  Object.entries(porDia).forEach(([d, n]) => { if (n > lib.tetoDoDia(d)) e.push('lista: ' + n + ' patamares em ' + d + ', acima do teto ' + lib.tetoDoDia(d)); });
   for (const s of E.serie_diaria || []) {
     if (s.ref_pela_soma == null) { e.push('serie_diaria ' + s.dia + ' sem ref_pela_soma'); continue; }
     if (s.ref_pela_soma !== (porDia[s.dia] || 0)) e.push('serie_diaria ' + s.dia + ': ref_pela_soma ' + s.ref_pela_soma + ' contra ' + (porDia[s.dia] || 0) + ' na lista');

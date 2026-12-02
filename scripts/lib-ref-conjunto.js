@@ -36,6 +36,23 @@ const H = 0.5;                 // patamar do ONS: 30 min
 const FOLGA_MW = 0.03;         // por patamar: o maximo medido entre o conjunto e a soma das usinas
 const FOLGA_DIA = 0.75;        // no dia: FOLGA_MW x 48 x 0,5 h = 0,72 MWh, arredondada
 const MAX_POR_DIA = 2;         // limite de risco, no dia que nao fecha (PROMOVER ref-teto-2, 17/10/2026, decisao do humano: 15/10 trouxe dois)
+/* 🔴 O DIA LIBERADO PELO NOME (PROMOVER ref-dia-2611, decisao do humano em 02/12/2026: "sim"). O arquivo do conjunto de 26/11/2026
+ *    trouxe, das 13:30 as 16:30, o `gref` de UMA ou de poucas usinas com ~300 MW gerados e a `disp` abaixo do gerado: 13:30 zerado;
+ *    14:00, 14:30 e 15:00 = a parcela do M1 (46,62 · 45,22 · 44,09); 15:30 = M1+M7 (40,33+6,53); 16:00 e 16:30 = M1+M2+M7
+ *    (31,50+15,83+6,67 · 16,91+8,21+3,28). No dia, conjunto 2.322,5 MWh x soma das nove usinas 3.068,8 MWh (= a referencia do dia).
+ *    Sete patamares, acima do teto: o executivo parou de 01/12 00h em diante. Os SETE entram pela soma das usinas, como o patamar de
+ *    uma parcela, e NAO contam no teto. A declaracao vale so para o instante E o `gref` publicado (± FOLGA_MW): se o operador
+ *    republicar, os numeros mudam, a declaracao deixa de cobrir o patamar e a regra geral (com o teto) volta a julgar o dia. */
+const PELA_SOMA_DECLARADO = {
+  '2026-11-26': { patamares: { '13:30': 0, '14:00': 46.623, '14:30': 45.217, '15:00': 44.087, '15:30': 46.864, '16:00': 54.006, '16:30': 28.404 },
+    decisao: 'humano, 02/12/2026 (ref-dia-2611)',
+    evidencia: 'conjunto 2322,5 x soma das usinas 3068,8 MWh; gref = M1 (14:00-15:00), M1+M7 (15:30), M1+M2+M7 (16:00-16:30), 13:30 zerado' },
+};
+/** o patamar (dia, 'AAAA-MM-DD HH:MM', gref publicado) e um dos declarados, com o MESMO gref */
+const pelaSomaDeclarado = (dd, ts, g) => { const D = PELA_SOMA_DECLARADO[dd]; const p = D && D.patamares[String(ts).slice(11, 16)];
+  return p != null && Math.abs(num(g) - p) <= FOLGA_MW; };
+/** o teto do dia: o geral, mais os patamares declarados daquele dia (para quem confere a lista publicada) */
+const tetoDoDia = (d) => MAX_POR_DIA + (PELA_SOMA_DECLARADO[d] ? Object.keys(PELA_SOMA_DECLARADO[d].patamares).length : 0);
 
 const num = (v) => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? 0 : x; };
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -55,20 +72,24 @@ function grefConjuntoPorDia(consolidado, refHora, { desde, usinas, refDia }) {
     const dd = String(r.ts).slice(0, 10); if (desde && dd < desde) continue;
     const g = num(r.gref);
     cru[dd] = (cru[dd] || 0) + g * H;
-    let troca = null;
+    let troca = null, decl = false;
     if (num(r.disp) < num(r.ger) && refHora[dd]) {
       const k = slot(r.ts);
       const parc = usinas.map((u) => num(((refHora[dd][u] || {}).ge || [])[k]));
       const soma = parc.reduce((a, x) => a + x, 0);
       if (Math.abs(g - soma) > FOLGA_MW && (g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))) troca = soma;
+      // ref-dia-2611: o patamar declarado pelo nome troca tambem com parcelas de varias usinas, e nao conta no teto
+      decl = pelaSomaDeclarado(dd, r.ts, g) && Math.abs(g - soma) > FOLGA_MW;
+      if (decl) troca = soma;
     }
-    cand.push({ dd, ts: String(r.ts).slice(0, 16), g, troca });
+    cand.push({ dd, ts: String(r.ts).slice(0, 16), g, troca, decl });
   }
   // so o dia que NAO fecha como publicado troca ou conta patamar; dia sem Complexo nao e julgado e nao precisa de troca
   const naoFechaCru = (d) => refDia && refDia[d] != null && Math.abs(refDia[d] - cru[d]) > FOLGA_DIA;
   cand.forEach((c) => { if (c.troca != null && !naoFechaCru(c.dd)) c.troca = null; });
   const nDia = {};
-  cand.forEach((c) => { if (c.troca != null) nDia[c.dd] = (nDia[c.dd] || 0) + 1; });
+  // o patamar declarado pelo nome nao conta no teto (ref-dia-2611); os outros do mesmo dia seguem contando
+  cand.forEach((c) => { if (c.troca != null && !c.decl) nDia[c.dd] = (nDia[c.dd] || 0) + 1; });
   const excesso = {};
   Object.keys(nDia).forEach((d) => { if (nDia[d] > MAX_POR_DIA) excesso[d] = nDia[d]; });
   const grefDia = {}, absorvidos = [];
@@ -203,4 +224,5 @@ function diasQueNaoFecham(refComplexo, grefDia) {
 }
 
 module.exports = { grefConjuntoPorDia, diasQueNaoFecham, refPorUsina, corrigeConjunto, mapaDaLista, somaDaLista, aplicaLista,
-  retemDias, retidosVencidos, declarado, DESCOMPASSO_DECLARADO, LIMITE_RETIDO_H, FOLGA_MW, FOLGA_DIA, MAX_POR_DIA, H };
+  retemDias, retidosVencidos, declarado, DESCOMPASSO_DECLARADO, LIMITE_RETIDO_H, FOLGA_MW, FOLGA_DIA, MAX_POR_DIA, H,
+  PELA_SOMA_DECLARADO, pelaSomaDeclarado, tetoDoDia };

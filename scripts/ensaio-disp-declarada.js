@@ -57,7 +57,7 @@ if (PRODUTO) {
     // Cada item e conferido CONTRA O CRU (revisor-ensaio, RE-021): o gref, a disp e o ger publicados sao os do arquivo, a soma
     // esta longe do gref (o patamar nao fechava), o gref e zero ou abaixo da soma (parcela que falta), no maximo o teto por
     // dia, e a contagem por dia e a marca da `serie_diaria`. So os NUMEROS da folga e do teto vem da lib; a conta e desta rota.
-    const { FOLGA_MW, MAX_POR_DIA } = require('./lib-ref-conjunto.js');
+    const { FOLGA_MW, tetoDoDia } = require('./lib-ref-conjunto.js');   // o teto do dia: o geral + o declarado pelo nome (ref-dia-2611)
     const pelaSoma = new Set(), porDia = {};
     const cruPorTs = new Map((O.j.consolidado || []).map((r) => [String(r.ts).slice(0, 16), r]));
     const perto = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.0005;
@@ -72,7 +72,7 @@ if (PRODUTO) {
       if (!(g === 0 || s >= g + FOLGA_MW)) { f.push(id + ' tem o gref acima da soma: nao e parcela que falta'); continue; }
       pelaSoma.add(String(x.ts)); const d = String(x.ts).slice(0, 10); porDia[d] = (porDia[d] || 0) + 1;
     }
-    Object.entries(porDia).forEach(([d, n]) => { if (n > MAX_POR_DIA) f.push('ref_conjunto_pela_soma: ' + n + ' patamares em ' + d + ', acima do teto'); });
+    Object.entries(porDia).forEach(([d, n]) => { if (n > tetoDoDia(d)) f.push('ref_conjunto_pela_soma: ' + n + ' patamares em ' + d + ', acima do teto'); });
     for (const s of E.j.serie_diaria || []) if (s.ref_pela_soma != null && s.ref_pela_soma !== (porDia[s.dia] || 0))
       f.push('serie_diaria ' + s.dia + ': ref_pela_soma ' + s.ref_pela_soma + ' contra ' + (porDia[s.dia] || 0) + ' na lista conferida');
     // a janela escrita de novo, de proposito sem a lib: minutos do dia do INICIO do patamar, 04:00 (240) a 17:30 (1050)
