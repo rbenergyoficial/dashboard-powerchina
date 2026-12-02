@@ -784,13 +784,21 @@ else:
     melhor = max(dias_mes, key=lambda d: LIQ.get(('Complexo', d), (0,))[0]); pior = min(dias_mes, key=lambda d: LIQ.get(('Complexo', d), (0,))[0])
     acima = sum(1 for d in dias_mes if LIQ.get(('Complexo', d), (0, 1e9))[0] >= LIQ.get(('Complexo', d), (0, 1e9))[1])
     maior_c = max(dias_mes, key=lambda d: SD.get(d, {}).get('cortado_mwh', 0) or 0)
+    # boletim-corte-potencial-ons (humano, 02/12/2026: "Use 16,7%, sobre o potencial do ONS, como no portal"): o corte do mês de Mauriti é o
+    # impedido ÷ potencial apurado pelo ONS para o conjunto (a linha do Complexo na serie_ufv, a mesma conta do portal); a comparação regional
+    # segue no critério comum às três (impedida ÷ gerada + impedida), como o gráfico regional do portal. Sem o potencial do mês, nada sai.
+    _cm = next((r for r in EX.get('serie_ufv', []) if r.get('ufv') == 'Complexo' and r.get('mes') == MES and not r.get('parcial')), None)
+    if not _cm or not _cm.get('potencial_mwh') or _cm.get('cortado_mwh') is None:
+        raise SystemExit('RECUSADO: sem o potencial do ONS de %s para o corte do mês' % MES)
+    corte_mes = _cm['cortado_mwh'] / _cm['potencial_mwh'] * 100
     hist = sorted([(r['liq_mwh'], r['dia']) for r in EX['serie_dia_ufv'] if r['ufv'] == 'Complexo' and r['liq_mwh'] and not r['parcial'] and r['dia'] <= DIA], reverse=True)
     rank = next(i for i, (_, d) in enumerate(hist) if d == melhor) + 1
     f = [('▲' if cx['tot'] >= cx['meta'] else '▼', OK if cx['tot'] >= cx['meta'] else RUIM,
           f'Complexo fechou com <b>{nf(cx["tot"],2)} MWh</b>, {nf(cx["pct"],1)}% da meta; {nf(abs(cx["tot"]/g_ant*100-100),1)}% {"acima" if cx["tot"]>=g_ant else "abaixo"} de {mant:%m/%Y}.'),
          ('●', COR['PPA'], f'PPA fechou com <b>{nf(pp["pct"],1)}%</b> da meta ({nf(pp["tot"],2)} de {nf(pp["meta"],2)} MWh)' + (f', meta batida em {ddmm(pp["bateu"])}.' if pp['bateu'] else '.')),
          ('★', GER, f'Melhor dia: <b>{ddmm(melhor)}</b> com {nf(LIQ[("Complexo",melhor)][0],2)} MWh' + (', <b>recorde histórico</b>' if rank == 1 else f', {rank}º maior desde set/2025') + f'. {acima} de {NT} dias acima da meta diária.'),
-         ('◆', CORTE, f'ONS impediu <b>{nf(imp_mes,2)} MWh</b> em {nf(hr_mes,1)} h ({nf(b_m["nosso"],1)}%); maior corte em {ddmm(maior_c)} ({nf(SD[maior_c]["cortado_mwh"],2)} MWh). Abaiara {nf(b_m["abaiara"],1)}%, Nordeste {nf(b_m["ne"],1)}%.'),
+         ('◆', CORTE, f'ONS impediu <b>{nf(imp_mes,2)} MWh</b> em {nf(hr_mes,1)} h ({nf(corte_mes,1)}% do potencial apurado pelo ONS); maior corte em {ddmm(maior_c)} ({nf(SD[maior_c]["cortado_mwh"],2)} MWh). '
+                          f'Na comparação regional (impedida ÷ gerada + impedida): Mauriti {nf(b_m["nosso"],1)}%, Abaiara {nf(b_m["abaiara"],1)}%, Nordeste {nf(b_m["ne"],1)}%.'),
          ('◐', OK, f'PR do mês {nf(pm,1)}% ({nf(pcm,1)}% sem o corte) e disponibilidade de {nf(dsm,2)}%.')]
     corpo = f"""
 <div class="pn"><div class="pt"><h2>Meta de {MES_NOME} · resultado</h2><small>energia líquida · Valor Garantido {MES_NOME}/{MES[:4]}</small></div>
@@ -802,7 +810,7 @@ else:
  {kpi(COR['Complexo'],'PR do mês',nf(pm,1),'%',f'sem o corte {nf(pcm,1)}%')}
  {kpi(OK,'Disponibilidade',nf(dsm,2),'%','inversores nas horas de sol')}
  {kpi(CORTE,'Impedido pelo ONS',nf(imp_mes,2),'MWh',f'{nf(hr_mes,1)} h de restrição')}
- {kpi(CORTE,'Corte do mês',nf(b_m['nosso'],1),'%',f'Abaiara {nf(b_m["abaiara"],1)}% · Nordeste {nf(b_m["ne"],1)}%')}
+ {kpi(CORTE,'Corte do mês',nf(corte_mes,1),'%','do potencial apurado pelo ONS')}
  {kpi(COR['PPA'],'PPA no mês',nf(pp['tot'],2),'MWh',f'{nf(pp["pct"],1)}% da meta')}
  {card_p50(dias_mes, cx['tot'], imp_mes)}
 </div>

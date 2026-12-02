@@ -2,11 +2,13 @@
 """Ensaio do lote boletim-mensal-dia-parcial (02/12/2026). Sem rede e sem Chrome.
 O mensal de nov/26 saiu em 01/12 17:37 com 30/11 ainda parcial na medição: 29 dias somados como "mês fechado" (61.084,88 em vez de
 63.835,75 MWh) e o impedido sem o ONS de 30/11. Cada caso roda o boletim_aprovado.py (pelo prepara.py) sobre a forja do ensaio_boletim.py
-estendida a outubro e novembro inteiros; cada trava tem um PLANTIO (o código sem ela) que tem de reprovar.
+estendida a outubro e novembro inteiros (com a linha do Complexo na serie_ufv: o corte do mês é o impedido ÷ potencial do ONS,
+boletim-corte-potencial-ons); cada trava tem um PLANTIO (o código sem ela) que tem de reprovar.
     python ensaio_boletim_mensal.py     sai 0 = aprovado; 1 = algum caso falhou ou algum plantio passou"""
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,11 +41,23 @@ def sem30(d):
     mexe_exec(d, lambda r: r.update(liq_mwh=None) if r['dia'] == '2026-11-30' else None)
 
 
-def roda(src, modo, dia, mexe=None, pub=None):
+POT = {'cortado_mwh': 55.5, 'potencial_mwh': 500.0}   # boletim-corte-potencial-ons: 55,5 ÷ 500 = 11,1 %, longe do critério regional da forja
+
+
+def potencial(d, linha=None):
+    """a linha do Complexo de novembro na serie_ufv (o potencial do ONS do mês); linha=False tira a linha"""
+    p = os.path.join(d, 'executivo.json')
+    e = json.load(open(p, encoding='utf-8'))
+    e['serie_ufv'] = [] if linha is False else [dict({'ufv': 'Complexo', 'mes': '2026-11', 'parcial': 0}, **POT, **(linha or {}))]
+    json.dump(e, open(p, 'w', encoding='utf-8'))
+
+
+def roda(src, modo, dia, mexe=None, pub=None, pot=None):
     """(código de saída, stderr, resumo | None, html | None) do boletim sobre a forja de out e nov"""
     EB.DIAS_ = OUT + NOV
     with tempfile.TemporaryDirectory() as d:
         EB.forja(d, iqony=None, pub=OUT + NOV if pub is None else pub)
+        potencial(d, pot)
         if mexe:
             mexe(d)
         io.open(os.path.join(d, 'boletim_ci.py'), 'w', encoding='utf-8').write(P.branco(P.prepara(src)))
@@ -88,6 +102,13 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ):
             for u in ('Complexo', 'PPA'):
                 rot = 'realizado ' + f'{soma(u):,.0f}'.replace(',', '.') + ' MWh'
                 ok(rot in r[3], 'mês completo: a curva do %s não diz "%s"' % (u, rot))
+            ok(re.search(r'Corte do mês</[^%]{0,300}?>11,1<', r[3] or '') and 'do potencial apurado pelo ONS' in (r[3] or ''),
+               'mês completo: o cartão "Corte do mês" tem de ser o impedido ÷ potencial do ONS (11,1 %)')
+            ok('Na comparação regional (impedida ÷ gerada + impedida): Mauriti' in (r[3] or ''), 'mês completo: a comparação regional tem de dizer o seu critério')
+    if quer('sem_potencial'):
+        ok(recusou(roda(src, 'mensal', '2026-11-30', pot=False), 'sem o potencial do ONS'), 'mensal sem o potencial do ONS do mês tem de ser RECUSADO')
+    if quer('potencial_parcial'):
+        ok(recusou(roda(src, 'mensal', '2026-11-30', pot={'parcial': 1}), 'sem o potencial do ONS'), 'mensal com o potencial do mês parcial tem de ser RECUSADO')
     if quer('parcial'):
         ok(recusou(roda(src, 'mensal', '2026-11-30', parcial30), 'não está fechado', '2026-11-30'), 'mensal com 30/11 parcial tem de ser RECUSADO')
     if quer('ausente'):
@@ -117,6 +138,9 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ):
         ok('4th largest since Sep 2025' in a and not T['RESTO'].search(a), 'inglês: o melhor dia sai %r' % a)
         b = en('Complexo fechou com 63.835,75 MWh, 103,0% da meta; 2,5% abaixo de 10/2026.')
         ok('2.5% below Oct 2026' in b, 'inglês: a comparação com o mês anterior sai %r' % b)
+        c = en('ONS impediu 13.407,82 MWh em 228,5 h (16,7% do potencial apurado pelo ONS); maior corte em 01/11 (1.565,22 MWh). '
+               'Na comparação regional (impedida ÷ gerada + impedida): Mauriti 17,2%, Abaiara 21,2%, Nordeste 24,7%.')
+        ok('of the potential assessed by the ONS' in c and 'In the regional comparison' in c and not T['RESTO'].search(c), 'inglês: o corte do mês sai %r' % c)
         ok(T['RESTO'].search('3º x') and T['RESTO'].search('Best day, the third maior desde Sep 2025'), 'inglês: a guarda não pega o ordinal que sobrou em português')
     return falhas
 
@@ -130,6 +154,12 @@ PLANTIOS = [
     ('rodada não vê o ONS', 'rodada', '[d for d in dias if d not in ons]', '[]', ('rodada',)),
     ('tradutor sem o ordinal', 'traduz', "if m.group(2).lower() in MES_PT3 else m.group(0)", "if False else m.group(0)", ('ingles',)),
     ('guarda sem maior/desde', 'traduz', '|geração|maior|desde)', '|geração)', ('ingles',)),
+    # boletim-corte-potencial-ons (02/12/2026)
+    ('corte do mês no critério regional', 'gerador', "{kpi(CORTE,'Corte do mês',nf(corte_mes,1)", "{kpi(CORTE,'Corte do mês',nf(b_m['nosso'],1)", ('completo',)),
+    ('corte do mês sem guarda do potencial', 'gerador', "if not _cm or not _cm.get('potencial_mwh') or _cm.get('cortado_mwh') is None:", 'if False:',
+     ('sem_potencial',)),
+    ('corte do mês com o potencial parcial', 'gerador', "and not r.get('parcial')), None)", "), None)", ('potencial_parcial',)),
+    ('tradutor sem o potencial', 'traduz', " 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',", '', ('ingles',)),
 ]
 
 
@@ -148,7 +178,7 @@ def main():
         f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo)}[onde], so=so)
         print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
         ruim |= not f
-    print('REPROVADO' if ruim else 'APROVADO (9 casos, %d plantios reprovam)' % len(PLANTIOS))
+    print('REPROVADO' if ruim else 'APROVADO (11 casos, %d plantios reprovam)' % len(PLANTIOS))
     sys.exit(1 if ruim else 0)
 
 
