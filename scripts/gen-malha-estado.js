@@ -280,11 +280,35 @@ function cronsDe(agenda, wfs) {
   return out;
 }
 function prazoDe(agenda, wfs) { return prazoMin(cronsDe(agenda, wfs)); }
+/* 🔴 O PROXIMO DISPARO aceita dia, mes e semana (lote malha-cron-semanal, 02/12/2026). Em 29/11 01:11 a agenda ganhou o
+ * `manutencao.yml` de sexta (`0 3,18,33,48 19 * * 5`): o `proximo` passava pelo `minutosDoDia`, que recusa dia/mes/semana, e a
+ * malha inteira parou de gravar (o "fontes x de 10" do portal congelou). O PRAZO segue recusando agenda semanal ou mensal
+ * (`minutosDoDia`, so para quem tem frescor); o proximo disparo e so uma data, e essa se calcula sem inventar nada.
+ * Cron do relogio (NCRONTAB, UTC): dia 1-31, mes 1-12, semana 0-6 (0 = domingo); dia E semana restritos = um OU outro. */
+function casaDia(f, diaMs) {
+  const d = new Date(diaMs), tem = (campo, v, max) => campo === '*' || expande(campo, max).includes(v);
+  if (!tem(f[4], d.getUTCMonth() + 1, 13)) return false;
+  if (f[3] !== '*' && f[5] !== '*') return tem(f[3], d.getUTCDate(), 32) || tem(f[5], d.getUTCDay(), 7);
+  return tem(f[3], d.getUTCDate(), 32) && tem(f[5], d.getUTCDay(), 7);
+}
 function proximo(crons, agoraMs) {
-  const T = instantes(crons);
   const d0 = Date.parse(new Date(agoraMs).toISOString().slice(0, 10) + 'T00:00:00Z');
-  for (let k = 0; k < 2; k++) for (const t of T) { const ms = d0 + k * 86400000 + t * 60000; if (ms > agoraMs) return ms; }
-  throw new Error('agenda: sem proximo disparo');
+  let melhor = null;
+  for (const expr of crons) {
+    const f = String(expr).trim().split(/\s+/);
+    if (f.length !== 6 || f[0] !== '0') throw new Error('agenda: cron fora do formato do relogio "' + expr + '"');
+    const T = [];
+    for (const h of expande(f[2], 24)) for (const m of expande(f[1], 60)) T.push(h * 60 + m);
+    T.sort((a, b) => a - b);
+    for (let k = 0; k <= 366; k++) {
+      const dia = d0 + k * 86400000;
+      if (!casaDia(f, dia)) continue;
+      const t = T.find((x) => dia + x * 60000 > agoraMs);
+      if (t != null) { const ms = dia + t * 60000; if (melhor == null || ms < melhor) melhor = ms; break; }
+    }
+  }
+  if (melhor == null) throw new Error('agenda: sem proximo disparo');
+  return melhor;
 }
 function proximaPonte(agoraMs) {
   const d = diaBRT(agoraMs);

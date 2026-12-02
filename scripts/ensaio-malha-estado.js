@@ -519,6 +519,19 @@ async function regras() {
   ok(!semReal.length, 'toda fonte do gerador tem prazo na agenda REAL do relogio' + (semReal.length ? ': falta ' + semReal.map((f) => f.id).join(', ') : ''));
   ok(G.proximo(['0 */5 * * * *'], AGORA_MS) === Date.parse('2026-10-19T15:35:00Z'), 'proximo disparo de 5 em 5 min (15:30 -> 15:35)');
   ok(G.proximo(['0 17 18 * * *'], Date.parse('2026-10-19T19:00:00Z')) === Date.parse('2026-10-20T18:17:00Z'), 'proximo disparo diario ja passado vai para amanha');
+  // malha-cron-semanal (02/12/2026): o manutencao.yml de sexta parou a malha de 29/11 a 02/12. 02/12/2026 e quarta-feira.
+  const QUA = Date.parse('2026-12-02T12:00:00Z');
+  ok(G.proximo(['0 3,18,33,48 19 * * 5'], QUA) === Date.parse('2026-12-04T19:03:00Z'), 'proximo disparo semanal (sexta 19:03 UTC)');
+  ok(G.proximo(['0 3,18,33,48 19 * * 5'], Date.parse('2026-12-04T19:10:00Z')) === Date.parse('2026-12-04T19:18:00Z'), 'semanal no proprio dia: o seguinte da sexta');
+  ok(G.proximo(['0 3,18,33,48 19 * * 5'], Date.parse('2026-12-04T20:00:00Z')) === Date.parse('2026-12-11T19:03:00Z'), 'semanal passado na sexta: a sexta seguinte');
+  ok(G.proximo(['0 13 11-21 * * 1-5', '0 23 13,19 * * 0,6'], Date.parse('2026-12-05T12:00:00Z')) === Date.parse('2026-12-05T13:23:00Z'), 'dia util x fim de semana: o sabado pega o do fim de semana');
+  ok(G.proximo(['0 0 1 * * *'], QUA) === Date.parse('2026-12-03T01:00:00Z'), 'proximo de um cron diario continua o mesmo');
+  ok(G.proximo(['0 0 9 1 * *'], QUA) === Date.parse('2027-01-01T09:00:00Z'), 'mensal (dia 1): o primeiro do mes seguinte');
+  // a agenda REAL inteira tem proximo disparo: e o laco do `proc` (todos os workflows), o que parou em 29/11
+  const semProx = Object.keys(real).filter((w) => { try { return !(G.proximo(real[w], QUA) > QUA); } catch (e) { return true; } });
+  ok(!semProx.length, 'todo workflow da agenda REAL tem proximo disparo' + (semProx.length ? ': falha em ' + semProx.join(', ') : ''));
+  est = null; try { P(['0 3,18,33,48 19 * * 5']); } catch (e) { est = e; }
+  ok(!!est, 'o PRAZO de agenda semanal continua estourando (nao inventa prazo)');
   ok(G.proximaPonte(AGORA_MS) === Date.parse(PROX_PONTE) && G.proximaPonte(Date.parse('2026-10-19T08:00:00Z')) === Date.parse('2026-10-19T08:55:00Z'), 'proxima ponte: 05:55 de Brasilia');
 
   const F = G.estadoFrescor;
@@ -911,6 +924,16 @@ async function processos() {
     const Mx = require(mutante('vigia_lista_require', [[L_T5 + '\n', '']]));
     const fv = faltaVigia(Mx);
     ok(fv.join() === 'trafo_5' && Mx.FONTES.length === N_FONTES - 1, 'plantio reprovado: vigia: fonte nova fora da lista, pela conferencia da lista — falta ou difere ' + (fv.join(', ') || 'NADA (nao detectado)'));
+  }
+  {   /* malha-cron-semanal (02/12/2026): o proximo sem conferir o dia da semana, e o proximo antigo (so diario), reprovam */
+    const QUA = Date.parse('2026-12-02T12:00:00Z'), SEXTA = Date.parse('2026-12-04T19:03:00Z');
+    const Ms = require(mutante('proximo_sem_dia', [['      if (!casaDia(f, dia)) continue;\n', '']]));
+    ok(Ms.proximo(['0 3,18,33,48 19 * * 5'], QUA) !== SEXTA, 'plantio reprovado: proximo sem conferir o dia da semana dispara na quarta');
+    const Ma = require(mutante('proximo_so_diario', [['      if (!casaDia(f, dia)) continue;\n',
+      "      if (f[3] !== '*' || f[4] !== '*' || f[5] !== '*') throw new Error('agenda: cron com dia/mes/semana nao tem prazo por periodo');\n"]]));
+    const real = JSON.parse(fs.readFileSync(AGENDA_REAL, 'utf8'));
+    const quebra = Object.keys(real).filter((w) => { try { Ma.proximo(real[w], QUA); return false; } catch (e) { return true; } });
+    ok(quebra.includes('manutencao.yml'), 'plantio reprovado: o proximo antigo (so diario) quebra na agenda real em ' + (quebra.join(', ') || 'NADA (nao detectado)'));
   }
   const ANCORA_SEM = "  if (!S) return semTodas(ehHoje ? 'sem_estado_hoje' : null);";
   const OK_SEM_REGISTRO = "  if (!S) { const R = semTodas(null); for (const id of PONTE_ETAPAS) R[id] = { st: 'ok', motivo: null, ultima: null, ref_dia: null, n: {} }; return R; }";
