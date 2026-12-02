@@ -45,7 +45,8 @@ def executivo(meta_cx=1000.0, meta_ppa=600.0, meta_ml=100.0):
         serie.append({'ufv': 'PPA', 'dia': d, 'liq_mwh': 110.0, 'meta_dia_mwh': 90.0, 'parcial': False})
         serie.append({'ufv': 'ML', 'dia': d, 'liq_mwh': 40.0, 'meta_dia_mwh': 30.0, 'parcial': False})
     serie.append({'ufv': 'Complexo', 'dia': '2026-10-05', 'liq_mwh': 240.0, 'meta_dia_mwh': 150.0, 'parcial': False})
-    return {'serie_dia_ufv': serie, 'totais_vida': {'total_gwh': 1100.4},
+    # boletim-rodada-completa: a rodada completa de 07/11 01:14 (Brasília), depois do fim de 06/11
+    return {'atualizado': '2026-11-07T04:14:00Z', 'serie_dia_ufv': serie, 'totais_vida': {'total_gwh': 1100.4},
             'manchete_ufv': [{'ufv': 'Complexo', 'mes': '2026-11', 'meta_mwh': meta_cx}, {'ufv': 'PPA', 'mes': '2026-11', 'meta_mwh': meta_ppa},
                              {'ufv': 'ML', 'mes': '2026-11', 'meta_mwh': meta_ml}]}
 
@@ -345,7 +346,9 @@ def forja(d, iqony='bom', pub=None, coletor='ok'):
         serie.append({'ufv': 'PPA', 'dia': dia, 'liq_mwh': ger[dia] * .6, 'meta_dia_mwh': 1200.0, 'parcial': False})
         serie += [{'ufv': u, 'dia': dia, 'liq_mwh': ger[dia] / 9, 'meta_dia_mwh': 220.0, 'parcial': False} for u in US_]
     pub = DIAS_[:2] if pub is None else pub
-    J('executivo.json', {'serie_dia_ufv': serie, 'totais_vida': {'total_gwh': 1000.0}, 'confianca_projecao': {'erro_pp': 3.0, 'n_meses': 6},
+    import datetime as _dt
+    rc = (_dt.date.fromisoformat(max(DIAS_)) + _dt.timedelta(days=1)).isoformat() + 'T04:14:00Z'   # boletim-rodada-completa: depois do último dia
+    J('executivo.json', {'atualizado': rc, 'serie_dia_ufv': serie, 'totais_vida': {'total_gwh': 1000.0}, 'confianca_projecao': {'erro_pp': 3.0, 'n_meses': 6},
                          'manchete_ufv': [{'ufv': 'Complexo', 'mes': '2026-11', 'meta_mwh': 62000.0}, {'ufv': 'PPA', 'mes': '2026-11', 'meta_mwh': 36000.0}],
                          'serie_diaria': [{'dia': x, 'entregue_mwh': ger[x], 'cortado_mwh': 55.5 if x == '2026-11-02' else 0.0, 'horas_restricao': 2 if x == '2026-11-02' else 0,
                                            'razoes': {'ENE': {'mwh': 55.5 if x == '2026-11-02' else 0.0}}, 'origens': {'SIS': {'mwh': 55.5 if x == '2026-11-02' else 0.0}}} for x in pub],

@@ -37,7 +37,8 @@ def monta(pasta, boletim, soma_p50=None):
         p50['12'] = round(soma_p50 - 880.0, 3)
     open(os.path.join(boletim, 'boletim_aprovado.py'), 'w', encoding='utf-8').write(
         'PV_P50 = %r\nP90_FATOR = 959.0 / 998.416\n' % p50)
-    ex = {'ref_conjunto_pela_soma': [{'ts': '2026-10-05 10:00', 'gref_publicado': 0, 'ger': 250, 'soma_usinas': 300}],
+    ex = {'atualizado': '2026-11-20T04:14:00Z',   # boletim-rodada-completa: depois do dia e do mês da forja
+          'ref_conjunto_pela_soma': [{'ts': '2026-10-05 10:00', 'gref_publicado': 0, 'ger': 250, 'soma_usinas': 300}],
           'serie': [{'mes': '2026-10', 'dias': 31, 'w2_dias_completos': 30, 'disp_pct': 98.5, 'disp_cobertura_pct': 99.0}],
           'manchete_ufv': [{'mes': '2026-10', 'ufv': 'Complexo', 'fechado': 1, 'liq_gwh': '60.00', 'liq_fechada_gwh': '60.0000'},
                            {'mes': '2026-11', 'ufv': 'Complexo', 'fechado': 0, 'liq_gwh': '40.00', 'liq_fechada_gwh': '40.0000'}],

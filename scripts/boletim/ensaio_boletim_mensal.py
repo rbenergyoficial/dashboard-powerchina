@@ -4,6 +4,8 @@ O mensal de nov/26 saiu em 01/12 17:37 com 30/11 ainda parcial na medição: 29 
 63.835,75 MWh) e o impedido sem o ONS de 30/11. Cada caso roda o boletim_aprovado.py (pelo prepara.py) sobre a forja do ensaio_boletim.py
 estendida a outubro e novembro inteiros (com a linha do Complexo na serie_ufv: o corte do mês é o impedido ÷ potencial do ONS,
 boletim-corte-potencial-ons); cada trava tem um PLANTIO (o código sem ela) que tem de reprovar.
+boletim-rodada-completa (02/12/2026): o período só sai com rodada COMPLETA do executivo depois do fim dele (carimbo `atualizado` a partir das
+00:00 de Brasília do dia seguinte); de 27/11 16:13 a 02/12 09:16 só o remendo de 5 min o atualizou (a última completa: 27/11 18:14:02Z).
     python ensaio_boletim_mensal.py     sai 0 = aprovado; 1 = algum caso falhou ou algum plantio passou"""
 import io
 import json
@@ -43,6 +45,21 @@ def sem30(d):
 
 
 POT = {'cortado_mwh': 55.5, 'potencial_mwh': 500.0}   # boletim-corte-potencial-ons: 55,5 ÷ 500 = 11,1 %, longe do critério regional da forja
+
+
+def carimbo(at):
+    """boletim-rodada-completa: o carimbo da última rodada completa do executivo; None tira o campo"""
+    def f(d):
+        p = os.path.join(d, 'executivo.json')
+        e = json.load(open(p, encoding='utf-8'))
+        e.pop('atualizado', None)
+        if at:
+            e['atualizado'] = at
+        json.dump(e, open(p, 'w', encoding='utf-8'))
+    return f
+
+
+PARADO = '2026-11-27T18:14:02Z'   # a última rodada completa antes da pane de 27/11 a 02/12
 
 
 def potencial(d, linha=None):
@@ -154,6 +171,35 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ, ds=DESEMP):
         i, j = rod.find("if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:"), rod.find('item = F.valida_item(DR.gera_item(')
         ok(0 < i < j and 'mes_aberto(executivo, ons, DR.DE.dias_do_mes(ref)[-1])' in rod[i:j] and 'continue' in rod[i:j],
            'rodada: o Desempenho mensal tem de esperar o mês fechado antes de gerar')
+    # boletim-rodada-completa (02/12/2026)
+    if quer('rc_diario'):
+        ok(recusou(roda(src, 'diario', '2026-11-29', carimbo(PARADO), pub=OUT + NOV[:-1]), 'rodada completa', PARADO),
+           'diário de 29/11 com a última rodada completa em 27/11 tem de ser RECUSADO')
+    if quer('rc_mensal'):
+        # 01/12 02:00 UTC = 30/11 23:00 em Brasília: antes do fim do mês
+        ok(recusou(roda(src, 'mensal', '2026-11-30', carimbo('2026-12-01T02:00:00Z')), 'rodada completa'),
+           'mensal com a rodada completa às 23:00 de 30/11 (Brasília) tem de ser RECUSADO')
+    if quer('rc_sem'):
+        ok(recusou(roda(src, 'diario', '2026-11-29', carimbo(None), pub=OUT + NOV[:-1]), 'sem carimbo'), 'diário sem o carimbo da rodada completa tem de ser RECUSADO')
+    if quer('rc_borda'):
+        r = roda(src, 'diario', '2026-11-29', carimbo('2026-11-30T03:00:00Z'), pub=OUT + NOV[:-1])
+        ok(r[0] == 0 and r[2], 'diário de 29/11 com a rodada completa às 00:00 de 30/11 (Brasília) tem de sair (%s)' % r[1][-300:])
+    if quer('rc_desempenho'):
+        r = desempenho(ds, carimbo(PARADO))
+        ok(r[0] != 0 and 'RECUSADO: o executivo não tem rodada completa' in r[1], 'Desempenho mensal com a rodada completa em 27/11 tem de ser RECUSADO')
+    if quer('rc_rodada'):
+        m = {'__name__': 'rodada_x', 'dt': __import__('datetime')}
+        i = rod.index('def sem_rodada_completa(')
+        exec(rod[i:rod.index('\ndef ', i + 5)], m)
+        f = m['sem_rodada_completa']
+        ok(f({'atualizado': PARADO}, '2026-11-29') == PARADO, 'rodada: a rodada completa de 27/11 espera o diário de 29/11')
+        ok(f({'atualizado': '2026-11-30T03:00:00Z'}, '2026-11-29') is None, 'rodada: a rodada completa às 00:00 de 30/11 libera o diário de 29/11')
+        ok(f({}, '2026-11-29') == 'sem carimbo', 'rodada: sem carimbo espera')
+        ok(f(None, '2026-11-29') is None, 'rodada: sem executivo não espera (o erro é outro)')
+        i, j = rod.find('rc = sem_rodada_completa(executivo, dia)'), rod.find('resumo, guardado, sobra, pasta = gera(')
+        ok(0 < i < j and 'continue' in rod[i:j], 'rodada: o diário e o mensal têm de esperar a rodada completa antes de gerar')
+        i, j = rod.find('rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])'), rod.find('item = F.valida_item(DR.gera_item(')
+        ok(0 < i < j and 'continue' in rod[i:j], 'rodada: o Desempenho mensal tem de esperar a rodada completa antes de gerar')
     if quer('ingles'):
         T = {'__name__': 'traduz_x'}
         exec(compile(tr, 'traduz_x', 'exec'), T)
@@ -187,6 +233,14 @@ PLANTIOS = [
     ('Desempenho sem a trava', 'desemp', '    if abertos or sem_ons:', '    if False:', ('desempenho',)),
     ('Desempenho sem o ONS', 'desemp', 'sem_ons = [d for d in dias_do_mes(m) if d not in publicados]', 'sem_ons = []', ('desempenho',)),
     ('rodada não espera o Desempenho', 'rodada', "if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:", 'if False:', ('desempenho',)),
+    # boletim-rodada-completa (02/12/2026)
+    ('gerador sem a trava da rodada completa', 'gerador', 'if _RC is None or _RC.tzinfo is None or _RC < _FIM:', 'if False:', ('rc_diario', 'rc_mensal', 'rc_sem')),
+    ('gerador mede o fim em UTC', 'gerador', 'dt.time(3), tzinfo=dt.timezone.utc)', 'dt.time(0), tzinfo=dt.timezone.utc)', ('rc_mensal',)),
+    ('gerador aceita sem carimbo', 'gerador', 'if _RC is None or _RC.tzinfo is None or _RC < _FIM:', 'if _RC is not None and _RC < _FIM:', ('rc_sem',)),
+    ('Desempenho sem a trava da rodada completa', 'desemp', '    if rc is None or rc.tzinfo is None or rc < fim:', '    if False:', ('rc_desempenho',)),
+    ('rodada não espera a rodada completa', 'rodada', 'rc = sem_rodada_completa(executivo, dia)', 'rc = None', ('rc_rodada',)),
+    ('rodada aceita sem carimbo', 'rodada', "        return at or 'sem carimbo'\n", '        return None\n', ('rc_rodada',)),
+    ('Desempenho não espera a rodada completa', 'rodada', 'rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])', 'rc = None', ('rc_rodada',)),
     ('tradutor sem o potencial', 'traduz', " 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',", '', ('ingles',)),
 ]
 
@@ -206,7 +260,7 @@ def main():
         f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo), 'desemp': dict(ds=alvo)}[onde], so=so)
         print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
         ruim |= not f
-    print('REPROVADO' if ruim else 'APROVADO (12 casos, %d plantios reprovam)' % len(PLANTIOS))
+    print('REPROVADO' if ruim else 'APROVADO (18 casos, %d plantios reprovam)' % len(PLANTIOS))
     sys.exit(1 if ruim else 0)
 
 

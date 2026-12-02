@@ -199,6 +199,21 @@ def mes_aberto(executivo, ons, ultimo):
     return [d for d in dias if ('Complexo', d) not in ok or ('PPA', d) not in ok], [d for d in dias if d not in ons]
 
 
+def sem_rodada_completa(executivo, ultimo):
+    """boletim-rodada-completa (02/12/2026): o carimbo `atualizado` do executivo (só a rodada COMPLETA o grava) quando ele é anterior às 00:00 de
+    Brasília do dia seguinte a `ultimo`, ou 'sem carimbo'; None quando a rodada completa já passou do fim do período, ou sem executivo (essa
+    falta tem erro próprio). A mesma regra das guardas do boletim_aprovado.py e do desempenho_envio.py, aqui para ESPERAR sem erro."""
+    if executivo is None:
+        return None
+    at = executivo.get('atualizado')
+    fim = dt.datetime.combine(dt.date.fromisoformat(ultimo) + dt.timedelta(days=1), dt.time(3), tzinfo=dt.timezone.utc)
+    try:
+        rc = dt.datetime.fromisoformat(str(at).replace('Z', '+00:00'))
+    except ValueError:
+        return at or 'sem carimbo'
+    return None if rc.tzinfo is not None and rc >= fim else (at or 'sem carimbo')
+
+
 def recupera_mensal(rec, agora, executivo, ons, ons_ruins, indice, render, erros):
     """boletim-recupera-mensal (humano, 22/11/2026: o mensal de outubro nunca saiu, porque o pipeline entrou no ar em 08/11, a rodada só
     recupera o mensal até o dia TETO_MENSAL_DIA e a semeadura marcou mensal:2026-10-31 como enviado à mão). O mensal de um mês FECHADO,
@@ -305,6 +320,12 @@ def main():
                     print(f'mensal de {dia[:7]} espera o mês fechado (até o dia {F.TETO_MENSAL_DIA}): medição sem {", ".join(med) or "—"} · '
                           f'ONS sem {", ".join(sem) or "—"}')
                     continue
+            rc = sem_rodada_completa(executivo, dia)
+            if rc and ((modo == 'diario' and agora.hour < F.HORA_LIMITE_ESPERA) or (modo == 'mensal' and agora.day < F.TETO_MENSAL_DIA)):
+                # boletim-rodada-completa: espera sem erro; passado o limite, a guarda do gerador recusa e a rodada sai vermelha
+                print(f'{modo} de {dia} espera a rodada completa do executivo depois do fim do período (última: {rc}; até '
+                      + (f'{F.HORA_LIMITE_ESPERA}:00)' if modo == 'diario' else f'o dia {F.TETO_MENSAL_DIA})'))
+                continue
             resumo, guardado, sobra, pasta = gera('mensal' if modo == 'mensal' else 'diario', dia, render)
             feitos_i, novos_i, erros_i = list(F.marca(modo, dia, sobra, ons)), [], []
             if sobra:
@@ -404,6 +425,10 @@ def main():
         iid = f'{modo}-{ref}'
         if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:
             med, sem = mes_aberto(executivo, ons, DR.DE.dias_do_mes(ref)[-1])
+            rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])   # boletim-rodada-completa
+            if rc:
+                print(f'desempenho: mensal de {ref} espera a rodada completa do executivo (última: {rc}; até o dia {DR.TETO_MENSAL_DIA})')
+                continue
             if med or sem:   # desempenho-mes-fechado: espera sem erro; no dia do teto a guarda do gerador recusa e a rodada sai vermelha
                 print(f'desempenho: mensal de {ref} espera o mês fechado (até o dia {DR.TETO_MENSAL_DIA}): medição sem {", ".join(med) or "—"} · '
                       f'ONS sem {", ".join(sem) or "—"}')

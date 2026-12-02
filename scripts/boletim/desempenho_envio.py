@@ -203,6 +203,19 @@ def ordens_iqony(iq, dia, boletim_dir):
     return ('ordens' if (r.get('h') or 0) > 0 else 'nenhuma'), r
 
 
+def rodada_completa(ex, ultimo):
+    """boletim-rodada-completa (02/12/2026): RECUSADO se o executivo não teve rodada COMPLETA depois do fim do período (o carimbo `atualizado`,
+    que só ela grava, antes das 00:00 de Brasília do dia seguinte a `ultimo`). De 27/11 a 02/12 só o remendo de 5 min o atualizou."""
+    fim = dt.datetime.combine(dt.date.fromisoformat(ultimo) + dt.timedelta(days=1), dt.time(3), tzinfo=dt.timezone.utc)
+    try:
+        rc = dt.datetime.fromisoformat(str(ex.get('atualizado')).replace('Z', '+00:00'))
+    except ValueError:
+        rc = None
+    if rc is None or rc.tzinfo is None or rc < fim:
+        raise SystemExit('RECUSADO: o executivo não tem rodada completa depois do fim do período (%s; última rodada completa: %s)'
+                         % (ultimo, ex.get('atualizado') or 'sem carimbo'))
+
+
 # ── o DIÁRIO ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def publicado(meias):
     """o dia está no arquivo do ONS. Dia fora do arquivo é PENDENTE, nunca "sem limitação" nem "0 MWh" (regra do boletim-ons-pendente)."""
@@ -213,6 +226,7 @@ def dados_diario(pasta, dia, agora, boletim_dir):
     ex = le(pasta, 'executivo.json')
     if ex is None:
         raise SystemExit('RECUSADO: executivo.json ausente (sem ele não há a referência pela soma das usinas)')
+    rodada_completa(ex, dia)
     ps = pela_soma(ex)
     ontem = (dt.date.fromisoformat(dia) - dt.timedelta(days=1)).isoformat()
     ons = {}
@@ -360,6 +374,7 @@ def dados_mensal(pasta, m, agora, boletim_dir):
     hoje = agora[:10]
     if dias_do_mes(m)[-1] >= hoje:
         raise SystemExit('RECUSADO: o mensal só sai com o mês fechado (%s, hoje %s)' % (m, hoje))
+    rodada_completa(ex, dias_do_mes(m)[-1])
     # desempenho-mes-fechado (02/12/2026): o mensal de nov/26 foi ao grupo em 01/12 com 30/11 parcial na medição e sem o ONS de 30/11
     # (líquida 56,99 em vez de 63,84 GWh, frustrada 13.185,69 em vez de 13.407,82 MWh). A regra do boletim_aprovado.py: todo dia do mês
     # fechado na medição do Complexo e do PPA, e publicado pelo ONS.

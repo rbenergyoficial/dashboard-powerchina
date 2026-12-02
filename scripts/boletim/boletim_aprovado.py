@@ -11,6 +11,18 @@ EX, PR, DS, IR, BN = ld('executivo.json'), ld('pr_ufv.json'), ld('sg_disp_dia.js
 MODO = sys.argv[1] if len(sys.argv) > 1 else 'diario'
 DIA = sys.argv[2] if len(sys.argv) > 2 else '2026-11-06'
 d0 = dt.date.fromisoformat(DIA)
+# boletim-rodada-completa (02/12/2026): de 27/11 16:13 a 02/12 09:16 o gerador do executivo falhou em toda rodada e só o remendo de 5 min o
+# manteve vivo (fecha ONTEM pelo registro de 5 min da medição; o ONS, o impedido, o potencial e o PR ficam parados na última rodada completa).
+# O boletim de 01/12 17:37 leu esse executivo. Regra: o período só sai com uma rodada COMPLETA depois que ele acabou: o carimbo `atualizado`
+# (só a rodada completa o grava) a partir das 00:00 de Brasília do dia seguinte ao último dia do período (DIA, em todos os modos).
+_FIM = dt.datetime.combine(d0 + dt.timedelta(days=1), dt.time(3), tzinfo=dt.timezone.utc)
+try:
+    _RC = dt.datetime.fromisoformat(str(EX.get('atualizado')).replace('Z', '+00:00'))
+except ValueError:
+    _RC = None
+if _RC is None or _RC.tzinfo is None or _RC < _FIM:
+    raise SystemExit('RECUSADO: o executivo não tem rodada completa depois do fim do período (%s; última rodada completa: %s)'
+                     % (DIA, EX.get('atualizado') or 'sem carimbo'))
 
 COR = {'Complexo': '#B85137', 'PPA': '#498DF2', 'M1': '#F0509C', 'M2': '#F3D020', 'M3': '#01816E', 'M4': '#DBE3BF',
        'M5': '#AB43D0', 'M6': '#C79889', 'M7': '#DABFE3', 'M8': '#7453FE', 'M9': '#2CDBE8'}
