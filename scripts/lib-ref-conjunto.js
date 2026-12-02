@@ -42,11 +42,35 @@ const MAX_POR_DIA = 2;         // limite de risco, no dia que nao fecha (PROMOVE
  *    (31,50+15,83+6,67 · 16,91+8,21+3,28). No dia, conjunto 2.322,5 MWh x soma das nove usinas 3.068,8 MWh (= a referencia do dia).
  *    Sete patamares, acima do teto: o executivo parou de 01/12 00h em diante. Os SETE entram pela soma das usinas, como o patamar de
  *    uma parcela, e NAO contam no teto. A declaracao vale so para o instante E o `gref` publicado (± FOLGA_MW): se o operador
- *    republicar, os numeros mudam, a declaracao deixa de cobrir o patamar e a regra geral (com o teto) volta a julgar o dia. */
+ *    republicar, os numeros mudam, a declaracao deixa de cobrir o patamar e a regra geral (com o teto) volta a julgar o dia.
+ * 🔴 26/11 17:00 A 30/11 08:00, PELA SOMA (PROMOVER ref-2630, decisao do humano em 02/12/2026: "declare pela soma das usinas, e quando o ons
+ *    publicar faca a auditoria e correcao se necessario"). O mesmo defeito seguiu por 94 patamares: o conjunto trouxe `gref` e `disp` de
+ *    poucas usinas (disp 137,5 MW o dia inteiro em 27 e 28/11) com a geracao das nove (a `ger` do conjunto fecha com a soma das usinas).
+ *    No dia: 27/11 1.003 x 2.661 MWh; 28/11 916 x 2.302; 29/11 1.468 x 2.832; 30/11 2.775 x 3.051. Aqui o `disp` ora fica abaixo da
+ *    geracao, ora acima: o patamar declarado troca SEM a condicao `disp < ger` (na guarda e na lista publicada). A mesma trava do gref
+ *    publicado: republicado certo, o patamar fecha e nada troca; republicado de outro jeito, a regra geral derruba e o humano olha. */
 const PELA_SOMA_DECLARADO = {
-  '2026-11-26': { patamares: { '13:30': 0, '14:00': 46.623, '14:30': 45.217, '15:00': 44.087, '15:30': 46.864, '16:00': 54.006, '16:30': 28.404 },
-    decisao: 'humano, 02/12/2026 (ref-dia-2611)',
+  '2026-11-26': { patamares: { '13:30': 0, '14:00': 46.623, '14:30': 45.217, '15:00': 44.087, '15:30': 46.864, '16:00': 54.006, '16:30': 28.404,
+      '17:00': 6.744, '17:30': 0.261 },
+    decisao: 'humano, 02/12/2026 (ref-dia-2611; 17:00 e 17:30 em ref-2630)',
     evidencia: 'conjunto 2322,5 x soma das usinas 3068,8 MWh; gref = M1 (14:00-15:00), M1+M7 (15:30), M1+M2+M7 (16:00-16:30), 13:30 zerado' },
+  '2026-11-27': { patamares: { '05:00': 0.444, '05:30': 10.209, '06:00': 14.503, '06:30': 26.921, '07:00': 66.04, '07:30': 114.715, '08:00': 103.953,
+      '08:30': 95.974, '09:00': 0, '09:30': 124.285, '10:00': 104.537, '10:30': 120.241, '11:00': 123.791, '11:30': 132.307, '12:00': 127.476,
+      '12:30': 115.257, '13:00': 124.166, '13:30': 120.838, '14:00': 122.116, '14:30': 115.671, '15:00': 98.759, '15:30': 75.446, '16:00': 49.192,
+      '16:30': 16.002, '17:00': 3.398, '17:30': 0.259 },
+    decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto 1003 x soma das usinas 2661 MWh; disp do conjunto 137,5 MW o dia inteiro' },
+  '2026-11-28': { patamares: { '05:00': 0.206, '05:30': 3.247, '06:00': 10.872, '06:30': 30.933, '07:00': 68.582, '07:30': 65.583, '08:00': 54.89,
+      '08:30': 83.379, '09:00': 118.855, '09:30': 101.052, '10:00': 101.658, '10:30': 102.315, '11:00': 120.174, '11:30': 116.236, '12:00': 117.115,
+      '12:30': 113.6, '13:00': 114.483, '13:30': 117.447, '14:00': 96.085, '14:30': 53.382, '15:00': 104.198, '15:30': 67.341, '16:00': 35.843,
+      '16:30': 28.846, '17:00': 5.618, '17:30': 0.359 },
+    decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto 916 x soma das usinas 2302 MWh; disp do conjunto 137,5 MW o dia inteiro' },
+  '2026-11-29': { patamares: { '05:00': 1.28, '05:30': 19.974, '06:00': 51.108, '06:30': 57.324, '07:00': 108.93, '07:30': 120.375, '08:00': 120.172,
+      '08:30': 129.047, '09:00': 129.742, '09:30': 169.485, '10:00': 167.714, '10:30': 150.903, '11:00': 171.184, '11:30': 162.871, '12:00': 157.005,
+      '12:30': 172.267, '13:00': 176.163, '13:30': 168.019, '14:00': 152.816, '14:30': 143.006, '15:00': 128.443, '15:30': 129.428, '16:00': 92.399,
+      '16:30': 46.148, '17:00': 9.112, '17:30': 0.6 },
+    decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto 1468 x soma das usinas 2832 MWh; disp do conjunto 137,5-186,3 MW' },
+  '2026-11-30': { patamares: { '05:00': 1.277, '05:30': 20.113, '06:00': 76.01, '06:30': 130.878, '07:00': 159.123, '07:30': 163.954, '08:00': 169.924 },
+    decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto x soma das usinas ate 08:00; de 08:30 em diante o conjunto fecha com as usinas' },
 };
 /** o patamar (dia, 'AAAA-MM-DD HH:MM', gref publicado) e um dos declarados, com o MESMO gref */
 const pelaSomaDeclarado = (dd, ts, g) => { const D = PELA_SOMA_DECLARADO[dd]; const p = D && D.patamares[String(ts).slice(11, 16)];
@@ -73,13 +97,13 @@ function grefConjuntoPorDia(consolidado, refHora, { desde, usinas, refDia }) {
     const g = num(r.gref);
     cru[dd] = (cru[dd] || 0) + g * H;
     let troca = null, decl = false;
-    if (num(r.disp) < num(r.ger) && refHora[dd]) {
+    if (refHora[dd]) {
       const k = slot(r.ts);
       const parc = usinas.map((u) => num(((refHora[dd][u] || {}).ge || [])[k]));
       const soma = parc.reduce((a, x) => a + x, 0);
-      if (Math.abs(g - soma) > FOLGA_MW && (g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))) troca = soma;
+      if (num(r.disp) < num(r.ger) && Math.abs(g - soma) > FOLGA_MW && (g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))) troca = soma;
       // ref-dia-2611: o patamar declarado pelo nome troca tambem com parcelas de varias usinas, e nao conta no teto
-      decl = pelaSomaDeclarado(dd, r.ts, g) && Math.abs(g - soma) > FOLGA_MW;
+      decl = pelaSomaDeclarado(dd, r.ts, g) && Math.abs(g - soma) > FOLGA_MW;   // ref-2630: sem a condicao `disp < ger`
       if (decl) troca = soma;
     }
     cand.push({ dd, ts: String(r.ts).slice(0, 16), g, troca, decl });
@@ -157,7 +181,8 @@ function mapaDaLista(lista) {
 function somaDaLista(mapa, r) {
   const s = mapa.get(String(r.ts).slice(0, 16));
   if (s == null) return null;
-  if (!(num(r.disp) < num(r.ger)) || Math.abs(num(r.gref) - s) <= FOLGA_MW) return null;
+  if (Math.abs(num(r.gref) - s) <= FOLGA_MW) return null;
+  if (!(num(r.disp) < num(r.ger)) && !pelaSomaDeclarado(String(r.ts).slice(0, 10), r.ts, r.gref)) return null;   // ref-2630
   return s;
 }
 /** aplica a lista publicada nas linhas do conjunto, no lugar, pela mesma troca do executivo. Devolve quantas trocou. */

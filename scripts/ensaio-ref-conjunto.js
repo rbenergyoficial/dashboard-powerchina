@@ -138,18 +138,92 @@ function julga2611(lib) {
     return { absorvidos: absorvidos.length, para: Object.keys(excesso).length > 0 || lib.diasQueNaoFecham([{ dia, ref_mwh: C.ref }], grefDia).length > 0 }; };
   const real = roda(dia26(D26), D26);
   if (real.para || real.absorvidos !== 7) e.push('26/11 real: esperado passar com 7 pela soma, deu ' + (real.para ? 'para' : 'passa') + ' com ' + real.absorvidos);
-  const outroDia = roda(dia26('2026-11-27'), '2026-11-27');
-  if (!outroDia.para) e.push('o mesmo defeito em 27/11 (fora da declaracao) passou');
+  const outroDia = roda(dia26('2026-11-25'), '2026-11-25');
+  if (!outroDia.para) e.push('o mesmo defeito em 25/11 (fora da declaracao) passou');
   const repub = roda(dia26(D26, (cons) => { cons[28].gref = '100'; }), D26);
   if (!repub.para) e.push('26/11 republicado (14:00 com outro gref) passou');
   const mais = roda(dia26(D26, (cons, R) => { [20, 22, 24].forEach((k) => { cons[k].gref = String(R.M8.ge[k]); cons[k].disp = '49.105'; }); }), D26);
   if (!mais.para) e.push('26/11 com mais tres patamares de uma parcela fora da declaracao passou (o teto sumiu no dia)');
-  if (lib.tetoDoDia(D26) !== lib.MAX_POR_DIA + 7 || lib.tetoDoDia('2026-11-27') !== lib.MAX_POR_DIA) e.push('tetoDoDia errado');
+  if (lib.tetoDoDia(D26) !== lib.MAX_POR_DIA + 9 || lib.tetoDoDia('2026-11-25') !== lib.MAX_POR_DIA || lib.tetoDoDia('2026-12-01') !== lib.MAX_POR_DIA)
+    e.push('tetoDoDia errado');
   return e;
 }
 const R26 = julga2611(compila(src));
 R26.forEach((x) => f.push('o dia liberado errou: ' + x));
 console.log('   dia liberado pelo nome (26/11): ' + (R26.length ? R26.length + ' erro(s)' : 'passa com os 7 pela soma; outro dia, republicado e mais tres fora da declaracao param'));
+
+/* 26/11 17:00 A 30/11 08:00, PELA SOMA (PROMOVER ref-2630, 02/12/2026): o dia REAL de 27/11 (as parcelas das nove usinas e o gref,
+   a disp e a ger do conjunto, como o operador publicou; lidos em 02/12). 26 patamares quebrados, 11 deles com a disp ACIMA da geracao,
+   que a regra geral nunca trocaria. O dia passa com os 26 pela soma e fecha; o operador republicando certo nao troca nada; um
+   patamar republicado de outro jeito, ou o mesmo arquivo em dia nao declarado, param. A lista publicada troca os mesmos 26. */
+const P27 = { 10: [0.44, 0, 0, 0.41, 0.38, 0.42, 0, 0.09, 0],
+  11: [6.31, 3.24, 4.91, 4.8, 5.49, 4.44, 0.67, 3.59, 0.52],
+  12: [5.18, 3.91, 5.61, 8.85, 8.9, 7.82, 0.66, 4.75, 0.47],
+  13: [9.11, 6.2, 9.41, 15.45, 12.43, 10.74, 2.1, 9.52, 1.47],
+  14: [17.81, 11.37, 17.02, 23.4, 15.93, 19.88, 5.48, 31.38, 3.94],
+  15: [39.84, 19.09, 34.83, 41.71, 44.04, 41.96, 9.22, 46.57, 6.35],
+  16: [31.48, 18.09, 34.05, 36.65, 46.53, 44.18, 8.92, 45.46, 7.05],
+  17: [29.95, 17.71, 26.51, 45.07, 46.8, 45.04, 6.56, 41.75, 5.09],
+  18: [47.21, 22.56, 22.22, 37.47, 34.48, 48.24, 11.57, 46.18, 7.63],
+  19: [44.75, 22.37, 36.22, 42.64, 47.6, 46.19, 11.87, 45.3, 8.71],
+  20: [25.22, 23.44, 34.34, 42.39, 47.2, 48.09, 7.29, 48.59, 6.12],
+  21: [42.85, 23.71, 42.59, 43.52, 47.75, 47.81, 12.1, 41.59, 8.93],
+  22: [47.4, 16.06, 42.08, 34.18, 48.39, 48.09, 12.04, 48.29, 8.82],
+  23: [47.88, 23.93, 42.35, 45.98, 46.8, 48.21, 12.12, 48.38, 9.08],
+  24: [47.87, 19.31, 36.23, 42.53, 32.28, 47.76, 11.72, 48.58, 9.01],
+  25: [31.84, 22.74, 36.88, 43.13, 47.82, 48.03, 12.13, 48.54, 9.01],
+  26: [46.34, 18.98, 41.93, 21.83, 43.37, 41.7, 12, 46.84, 8.93],
+  27: [40.95, 19.8, 38.63, 41.61, 36.43, 26.08, 11.82, 48.27, 8.85],
+  28: [40.2, 23.44, 38.36, 43.34, 47.37, 47.06, 11.33, 47.14, 8.43],
+  29: [35.62, 22.8, 36.32, 42.83, 46.13, 41.53, 11.08, 46.17, 8.19],
+  30: [38.18, 21.91, 35.71, 41.03, 41.95, 42.99, 10.66, 28, 7.46],
+  31: [40.48, 15.87, 32.22, 34.46, 34.93, 17.03, 7.99, 11.11, 5.37],
+  32: [26, 13.57, 18.38, 25.94, 16.8, 17.09, 1.16, 8.46, 1.23],
+  33: [4.09, 2.56, 3.2, 3.85, 5.72, 7.4, 1.36, 7.98, 1.57],
+  34: [1.13, 0.74, 1.02, 1.7, 1.11, 1.34, 0.28, 1.25, 0.28],
+  35: [0.09, 0.07, 0.09, 0.11, 0.14, 0.14, 0, 0.1, 0] };
+const C27 = { 8: ['0.0','88.398','0.0'], 9: ['0.0','88.258','0.0'], 10: ['0.444','49.11','2.641'], 11: ['10.209','88.376','34.559'],
+  12: ['14.503','136.886','51.011'], 13: ['26.921','137.507','71.857'], 14: ['66.04','137.507','93.23'], 15: ['114.715','137.507','118.241'],
+  16: ['103.953','137.323','133.434'], 17: ['95.974','137.209','142.736'], 18: ['0.0','0.0','151.839'], 19: ['124.285','137.297','152.852'],
+  20: ['104.537','137.507','152.945'], 21: ['120.241','137.507','152.692'], 22: ['123.791','137.507','173.768'], 23: ['132.307','137.507','186.816'],
+  24: ['127.476','137.507','187.267'], 25: ['115.257','137.507','197.843'], 26: ['124.166','137.507','217.257'], 27: ['120.838','137.507','240.956'],
+  28: ['122.116','137.507','269.495'], 29: ['115.671','137.507','275.859'], 30: ['98.759','137.507','272.928'], 31: ['75.446','137.507','197.608'],
+  32: ['49.192','137.507','118.179'], 33: ['16.002','137.507','38.79'], 34: ['3.398','137.507','10.531'], 35: ['0.259','122.774','0.751'],
+  36: ['0.0','0.0','0.124'] };
+function dia27(dia, muda) {
+  const refHora = { [dia]: {} }, cons = [];
+  U9.forEach((u, i) => { refHora[dia][u] = { ge: new Array(48).fill(0).map((_, k) => (P27[k] ? P27[k][i] : 0)) }; });
+  for (let k = 0; k < 48; k++) { const [g, d, gr] = C27[k] || ['0', '0', '0']; cons.push({ ts: dia + ' ' + hh(k) + ':00', gref: g, disp: d, ger: gr }); }
+  if (muda) muda(cons, refHora[dia]);
+  const ref = r2(U9.reduce((a, u) => a + refHora[dia][u].ge.reduce((s, x) => s + x, 0), 0) * 0.5);
+  return { cons, refHora, ref };
+}
+const D27 = '2026-11-27';
+const republicaCerto = (cons, R) => { cons.forEach((r, k) => { const sm = r2(U9.reduce((a, u) => a + R[u].ge[k], 0)); r.gref = String(sm); r.disp = sm > 0 ? '343.482' : '0'; }); };
+function julga2630(lib) {
+  const e = [];
+  const roda = (C, dia) => { const { grefDia, absorvidos, excesso } = lib.grefConjuntoPorDia(C.cons, C.refHora, { desde: '2026-03-01', usinas: U9, refDia: { [dia]: C.ref } });
+    return { abs: absorvidos, para: Object.keys(excesso).length > 0 || lib.diasQueNaoFecham([{ dia, ref_mwh: C.ref }], grefDia).length > 0 }; };
+  const C = dia27(D27), real = roda(C, D27);
+  const dispAcima = real.abs.filter((a) => { const r = C.cons.find((x) => x.ts.slice(0, 16) === a.ts); return Number(r.disp) >= Number(r.ger); }).length;
+  if (real.para || real.abs.length !== 26 || dispAcima !== 11) e.push('27/11 real: esperado passar com 26 pela soma (11 com disp acima da geracao), deu '
+    + (real.para ? 'para' : 'passa') + ' com ' + real.abs.length + ' (' + dispAcima + ')');
+  const certo = roda(dia27(D27, republicaCerto), D27);
+  if (certo.para || certo.abs.length) e.push('27/11 republicado certo: esperado passar sem troca, deu ' + (certo.para ? 'para' : 'passa') + ' com ' + certo.abs.length);
+  if (!roda(dia27(D27, (cons) => { cons[20].gref = '50'; }), D27).para) e.push('27/11 com 10:00 republicado de outro jeito passou');
+  if (!roda(dia27('2026-11-25'), '2026-11-25').para) e.push('o arquivo de 27/11 em dia nao declarado (25/11) passou');
+  // a lista publicada: troca os mesmos 26, inclusive com a disp acima da geracao; no republicado certo, nada
+  const LISTA = real.abs.map((a) => ({ ts: a.ts, gref_publicado: a.gref, soma_usinas: a.soma }));
+  const n = lib.aplicaLista(dia27(D27).cons, LISTA);
+  if (n !== 26) e.push('aplicaLista em 27/11: ' + n + ' troca(s), esperava 26');
+  if (lib.aplicaLista(dia27(D27, republicaCerto).cons, LISTA) !== 0) e.push('aplicaLista: a lista de 27/11 trocou o dia republicado certo');
+  if (lib.tetoDoDia(D27) !== lib.MAX_POR_DIA + 26 || lib.tetoDoDia('2026-11-30') !== lib.MAX_POR_DIA + 7) e.push('tetoDoDia de 27/11 ou 30/11 errado');
+  return e;
+}
+const R30 = julga2630(compila(src));
+R30.forEach((x) => f.push('26-30/11 errou: ' + x));
+console.log('   26/11 a 30/11 pela soma (27/11 real): ' + (R30.length ? R30.length + ' erro(s)'
+  : 'passa com 26 (11 com disp acima da geracao); republicado certo nao troca; outro numero e outro dia param; a lista troca os mesmos'));
 
 /* A CORRECAO DO CORTE (PROMOVER ref-parcela-corte, 11/10/2026): o detalhe por usina vira a mesma referencia que o gerador
    monta, a troca entra SO no patamar absorvido (gref = soma, disp nao publicada, marca), o corte do patamar passa a ser o
@@ -198,6 +272,8 @@ function julgaLista(lib) {
   C = real();
   if (lib.aplicaLista(C.cons, [{ ts: '2026-10-01 10:00', gref_publicado: 1, soma_usinas: 999 }]) !== 0) e.push('aplicaLista: trocou um patamar coerente (disp acima do gerado)');
   if (lib.aplicaLista(C.cons, []) !== 0 || lib.aplicaLista(C.cons, undefined) !== 0) e.push('aplicaLista: sem lista trocou linha');
+  C = real(); C.cons[18].gref = '317.78';   // republicado com o gref certo e a disp ainda baixa: nada a trocar
+  if (lib.aplicaLista(C.cons, LISTA) !== 0) e.push('aplicaLista: trocou um patamar cujo gref ja e a soma');
   // a linha do CSV do operador vem em texto: a mesma regra tem de valer
   const m = lib.mapaDaLista(LISTA);
   if (lib.somaDaLista(m, { ts: '2026-10-01 09:00:00', gref: '47.246', ger: '245.594', disp: '49.105' }) !== 317.78) e.push('somaDaLista: nao leu a linha em texto do CSV');
@@ -292,7 +368,10 @@ const PLANTIOS = [
   ['a correcao nao tira a disp', "r.disp = '0'; ", ''],
   ['a correcao nao marca a linha', 'r._ref_pela_soma = 1; ', ''],
   ['o Complexo sem o tudo-ou-nada', 'if (usinas.every((u) => s[u] != null)) refDia[d]', 'refDia[d]'],
-  ['a lista sem conferir o cru', 'if (!(num(r.disp) < num(r.ger)) || Math.abs(num(r.gref) - s) <= FOLGA_MW) return null;', ''],
+  ['a lista sem conferir o gref', '  if (Math.abs(num(r.gref) - s) <= FOLGA_MW) return null;\n', ''],
+  ['a lista sem conferir disp < ger', '  if (!(num(r.disp) < num(r.ger)) && !pelaSomaDeclarado(String(r.ts).slice(0, 10), r.ts, r.gref)) return null;', ''],
+  ['ref-2630: a lista ainda exige disp < ger no declarado', ' && !pelaSomaDeclarado(String(r.ts).slice(0, 10), r.ts, r.gref)) return null;', ') return null;'],
+  ['ref-2630: o declarado ainda exige disp < ger', 'decl = pelaSomaDeclarado(dd, r.ts, g) && Math.abs', 'decl = num(r.disp) < num(r.ger) && pelaSomaDeclarado(dd, r.ts, g) && Math.abs'],
   ['a retencao so do Complexo', 'linhas: (refDiaUfv || []).filter((x) => !fora.has(x.dia))', "linhas: (refDiaUfv || []).filter((x) => !(fora.has(x.dia) && x.ufv === 'Complexo'))"],
   ['a retencao sem carregar o desde', 'desde: (desdeAntes || {})[x.dia] || agoraIso', 'desde: agoraIso'],
   ['a retencao com o limite frouxo', 'const LIMITE_RETIDO_H = 27;', 'const LIMITE_RETIDO_H = 1e9;'],
@@ -301,7 +380,7 @@ const PLANTIOS = [
   ['a declaracao sem conferir os numeros', 'return !!d && Math.abs(Number(x.ref_mwh) - d.ref_mwh) <= FOLGA_DIA && Math.abs(Number(x.gref_mwh) - d.gref_mwh) <= FOLGA_DIA; };', 'return !!d; };'],
   ['a declaracao que cala todo retido', 'return (retidos || []).filter((x) => !declarado(x) && (', 'return (retidos || []).filter((x) => false && ('],
   ['sem a condicao da parcela', '(g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))', 'true'],
-  ['sem a condicao disp < ger', 'num(r.disp) < num(r.ger) && refHora[dd]', 'refHora[dd]'],
+  ['sem a condicao disp < ger', 'if (num(r.disp) < num(r.ger) && Math.abs(g - soma)', 'if (Math.abs(g - soma)'],
   ['sem o teto por dia', 'const MAX_POR_DIA = 2;', 'const MAX_POR_DIA = 1e9;'],
   ['o teto antigo (1) derruba o 15/10 real', 'const MAX_POR_DIA = 2;', 'const MAX_POR_DIA = 1;'],
   ['a regra de 03/10 (so nenhuma parcela)', '(g === 0 || parc.some((x) => Math.abs(g - x) <= FOLGA_MW))', 'g === 0'],
@@ -319,7 +398,7 @@ for (const [nome, de, para] of PLANTIOS) {
   const mut = src.replace(de, para);
   if (mut === src) { f.push('plantio "' + nome + '": o texto nao mudou'); continue; }
   const lm = compila(mut);
-  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm), julga2611(lm));
+  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm), julga2611(lm), julga2630(lm));
   console.log('   plantio "' + nome + '": ' + erros.length + ' caso(s) fora do esperado' + (erros.length ? ' (' + erros.join('; ') + ')' : ''));
   if (!erros.length) f.push('plantio "' + nome + '" passou em todos os casos — o ensaio nao o pega');
 }
