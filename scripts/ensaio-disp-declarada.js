@@ -57,14 +57,15 @@ if (PRODUTO) {
     // Cada item e conferido CONTRA O CRU (revisor-ensaio, RE-021): o gref, a disp e o ger publicados sao os do arquivo, a soma
     // esta longe do gref (o patamar nao fechava), o gref e zero ou abaixo da soma (parcela que falta), no maximo o teto por
     // dia, e a contagem por dia e a marca da `serie_diaria`. So os NUMEROS da folga e do teto vem da lib; a conta e desta rota.
-    const { FOLGA_MW, tetoDoDia } = require('./lib-ref-conjunto.js');   // o teto do dia: o geral + o declarado pelo nome (ref-dia-2611)
+    const { FOLGA_MW, tetoDoDia, pelaSomaDeclarado } = require('./lib-ref-conjunto.js');   // o teto do dia: o geral + o declarado pelo nome (ref-dia-2611)
     const pelaSoma = new Set(), porDia = {};
     const cruPorTs = new Map((O.j.consolidado || []).map((r) => [String(r.ts).slice(0, 16), r]));
     const perto = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.0005;
     for (const x of E.j.ref_conjunto_pela_soma || []) {
       const r = cruPorTs.get(String(x.ts)), id = 'ref_conjunto_pela_soma: ' + x.ts;
       if (!r) { f.push(id + ' nao existe no arquivo do conjunto'); continue; }
-      if (!(Number(r.disp) < Number(r.ger))) { f.push(id + ' tem disp ' + r.disp + ' >= ger ' + r.ger + ' no arquivo cru'); continue; }
+      // ref-2630: o patamar DECLARADO pelo nome (com o gref do cru) troca sem a condicao `disp < ger`; o resto da conferencia vale igual
+      if (!(Number(r.disp) < Number(r.ger)) && !pelaSomaDeclarado(String(x.ts).slice(0, 10), x.ts, r.gref)) { f.push(id + ' tem disp ' + r.disp + ' >= ger ' + r.ger + ' no arquivo cru'); continue; }
       if (!perto(x.gref_publicado, r.gref) || !perto(x.disp_publicada, r.disp) || !perto(x.ger, r.ger)) {
         f.push(id + ' nao e o patamar do cru (publicado ' + [x.gref_publicado, x.disp_publicada, x.ger].join('/') + ', cru ' + [r.gref, r.disp, r.ger].join('/') + ')'); continue; }
       const g = Number(r.gref), s = Number(x.soma_usinas);

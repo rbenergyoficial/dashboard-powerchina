@@ -489,7 +489,8 @@ function julgaProduto(E, B, lib) {
   for (const x of L) {
     const v = [x.gref_publicado, x.disp_publicada, x.ger, x.soma_usinas];
     if (!x.ts || !v.every(Number.isFinite)) { e.push('lista: item incompleto ' + JSON.stringify(x)); continue; }
-    if (!(x.disp_publicada < x.ger)) e.push('lista: ' + x.ts + ' com disp ' + x.disp_publicada + ' >= ger ' + x.ger + ' (o conjunto nao se contradiz)');
+    // ref-2630: o patamar DECLARADO (PELA_SOMA_DECLARADO, com o mesmo gref publicado) troca sem a condicao `disp < ger`
+    if (!(x.disp_publicada < x.ger) && !lib.pelaSomaDeclarado(String(x.ts).slice(0, 10), x.ts, x.gref_publicado)) e.push('lista: ' + x.ts + ' com disp ' + x.disp_publicada + ' >= ger ' + x.ger + ' (o conjunto nao se contradiz)');
     if (Math.abs(x.soma_usinas - x.gref_publicado) <= lib.FOLGA_MW) e.push('lista: ' + x.ts + ' ja fecha com a soma (' + x.gref_publicado + ' x ' + x.soma_usinas + ')');
     else if (!(x.gref_publicado === 0 || x.soma_usinas >= x.gref_publicado + lib.FOLGA_MW)) e.push('lista: ' + x.ts + ' com o gref ACIMA da soma — nao e parcela que falta');
     const d = String(x.ts).slice(0, 10); porDia[d] = (porDia[d] || 0) + 1;
@@ -697,6 +698,9 @@ function suite(E, B, lib, rot) {
   const forjados = [
     ['a marca do dia sem a troca', (e2) => { const s = (e2.serie_diaria || []).find((x) => x.dia === (String(((e2.ref_conjunto_pela_soma || [])[0] || {}).ts || '').slice(0, 10)))
       || (e2.serie_diaria || [])[0]; if (s) s.ref_pela_soma = (s.ref_pela_soma || 0) + 1; }],
+    // ref-2630: a isencao do `disp < ger` vale SO para o patamar declarado; fora dele, disp >= ger continua reprovando
+    ['um patamar NAO declarado com disp >= ger', (e2) => { const x = (e2.ref_conjunto_pela_soma || []).find((y) => !lib.pelaSomaDeclarado(String(y.ts).slice(0, 10), y.ts, y.gref_publicado));
+      if (x) x.disp_publicada = Math.round((x.ger + 5) * 1000) / 1000; }],
     ['a lista com um patamar que ja fecha', (e2) => { e2.ref_conjunto_pela_soma = (e2.ref_conjunto_pela_soma || []).concat([{ ts: '2026-10-06 13:30', gref_publicado: 283.958, disp_publicada: 270.101, ger: 278.641, soma_usinas: 283.95 }]); }],
     ['o benchmark diz sem defeito com a mesma linha', (e2, b2) => { const L2 = e2.ref_conjunto_pela_soma || [];
       b2.ref_conjunto_pela_soma_lida = L2.map((x) => String(x.ts)); b2.ref_conjunto_pela_soma_aplicada = [];

@@ -278,8 +278,11 @@ function julga(agg, ufv) {
   else console.log('  ✓ mensal por usina: o mesmo fator do diario, e a parte de cada usina perto da soma dos dias');
   const plantiosM = [
     ['o mensal sem o fator', (L) => { let m = null; L.forEach((x) => { if (x.fator_ref != null) { x.fator_ref = null; m = x; } }); return m; }],
-    ['o mensal da M3 com a referencia crua (metade do corte)', (L) => { const ms = [...new Set(ufv.map((x) => x.mes))].sort().pop();
-      const x = L.find((y) => y.mes === ms && y.ufv === 'M3'); if (x) x.cortado_mwh = r2(x.cortado_mwh * 0.5); return x; }],
+    // o mes mais recente em que a METADE do corte da M3 passa da folga da guarda (max 30 MWh, 10 %): no dia 1 do mes o ultimo mes tem
+    // um dia so, a metade cabe na folga e o plantio passaria sem medir nada (virada de dez/26)
+    ['o mensal da M3 com a referencia crua (metade do corte)', (L) => { const x = L.filter((y) => y.ufv === 'M3' && y.cortado_mwh > 80
+      && ufv.some((u) => u.mes === y.mes)).sort((a, b) => (a.mes < b.mes ? -1 : 1)).pop();
+      if (x) x.cortado_mwh = r2(x.cortado_mwh * 0.5); return x; }],
   ];
   for (const [nome, planta] of plantiosM) {
     const L = JSON.parse(JSON.stringify(SU)), antes = JSON.stringify(L);
