@@ -23,6 +23,7 @@ NOV = [f'2026-11-{i:02d}' for i in range(1, 31)]
 APROVADO = io.open(os.path.join(AQUI, 'boletim_aprovado.py'), encoding='utf-8').read()
 RODADA = io.open(os.path.join(AQUI, 'rodada.py'), encoding='utf-8').read()
 TRADUZ = io.open(os.path.join(AQUI, 'traduz_en.py'), encoding='utf-8').read()
+DESEMP = io.open(os.path.join(AQUI, 'desempenho_envio.py'), encoding='utf-8').read()
 
 
 def mexe_exec(d, f):
@@ -89,7 +90,21 @@ def mes_aberto(src):
     return m['mes_aberto']
 
 
-def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ):
+def desempenho(dsrc, mexe=None, pub=None):
+    """desempenho-mes-fechado: (código, stderr) do Desempenho mensal de nov/26 sobre a forja, como se rodasse em 01/12 às 09:00"""
+    EB.DIAS_ = OUT + NOV
+    with tempfile.TemporaryDirectory() as d:
+        EB.forja(d, iqony=None, pub=OUT + NOV if pub is None else pub)
+        if mexe:
+            mexe(d)
+        arq = os.path.join(d, 'desempenho_x.py')
+        io.open(arq, 'w', encoding='utf-8').write(dsrc)
+        r = subprocess.run([sys.executable, arq, d, 'mensal', '2026-11', '--agora', '2026-12-01T09:00', '--saida', os.path.join(d, 'sai'), '--boletim', AQUI],
+                           cwd=d, env=dict(os.environ, PYTHONPATH=AQUI, PYTHONIOENCODING='utf-8'), capture_output=True, text=True, encoding='utf-8', timeout=180)
+        return r.returncode, r.stderr + r.stdout
+
+
+def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ, ds=DESEMP):
     falhas = []
     ok = lambda c, msg: falhas.append(msg) if not c else None
     quer = lambda k: so is None or k in so
@@ -130,6 +145,15 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ):
         ok(f(ex(True), set(NOV), '2026-11-30') == (['2026-11-30'], []), 'rodada: 30/11 parcial espera')
         ok(f(ex(False), set(NOV[:-1]), '2026-11-30') == ([], ['2026-11-30']), 'rodada: sem o ONS de 30/11 espera')
         ok(f({'serie_dia_ufv': ex(False)['serie_dia_ufv'][:-1]}, set(NOV), '2026-11-30') == (['2026-11-30'], []), 'rodada: PPA sem 30/11 espera')
+    if quer('desempenho'):
+        fech = lambda r: r[0] != 0 and 'RECUSADO: o mês 2026-11 não está fechado' in r[1]
+        ok(fech(desempenho(ds, parcial30)) and '2026-11-30' in desempenho(ds, parcial30)[1], 'Desempenho mensal com 30/11 parcial tem de ser RECUSADO')
+        ok(fech(desempenho(ds, sem30)), 'Desempenho mensal sem a medição de 30/11 tem de ser RECUSADO')
+        ok('ONS sem o dia: 2026-11-30' in desempenho(ds, pub=OUT + NOV[:-1])[1], 'Desempenho mensal sem o ONS de 30/11 tem de ser RECUSADO')
+        ok('não está fechado' not in desempenho(ds)[1], 'Desempenho mensal com o mês fechado não pode ser recusado pela trava')
+        i, j = rod.find("if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:"), rod.find('item = F.valida_item(DR.gera_item(')
+        ok(0 < i < j and 'mes_aberto(executivo, ons, DR.DE.dias_do_mes(ref)[-1])' in rod[i:j] and 'continue' in rod[i:j],
+           'rodada: o Desempenho mensal tem de esperar o mês fechado antes de gerar')
     if quer('ingles'):
         T = {'__name__': 'traduz_x'}
         exec(compile(tr, 'traduz_x', 'exec'), T)
@@ -159,6 +183,10 @@ PLANTIOS = [
     ('corte do mês sem guarda do potencial', 'gerador', "if not _cm or not _cm.get('potencial_mwh') or _cm.get('cortado_mwh') is None:", 'if False:',
      ('sem_potencial',)),
     ('corte do mês com o potencial parcial', 'gerador', "and not r.get('parcial')), None)", "), None)", ('potencial_parcial',)),
+    # desempenho-mes-fechado (02/12/2026)
+    ('Desempenho sem a trava', 'desemp', '    if abertos or sem_ons:', '    if False:', ('desempenho',)),
+    ('Desempenho sem o ONS', 'desemp', 'sem_ons = [d for d in dias_do_mes(m) if d not in publicados]', 'sem_ons = []', ('desempenho',)),
+    ('rodada não espera o Desempenho', 'rodada', "if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:", 'if False:', ('desempenho',)),
     ('tradutor sem o potencial', 'traduz', " 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',", '', ('ingles',)),
 ]
 
@@ -169,16 +197,16 @@ def main():
         print('FALHA:', f)
     ruim = bool(falhas)
     for nome, onde, de, para, so in PLANTIOS:
-        alvo = {'gerador': APROVADO, 'rodada': RODADA, 'traduz': TRADUZ}[onde]
+        alvo = {'gerador': APROVADO, 'rodada': RODADA, 'traduz': TRADUZ, 'desemp': DESEMP}[onde]
         if alvo.count(de) != 1:
             print('FALHA: plantio "%s": a âncora casou %d vezes' % (nome, alvo.count(de)))
             ruim = True
             continue
         alvo = alvo.replace(de, para)
-        f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo)}[onde], so=so)
+        f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo), 'desemp': dict(ds=alvo)}[onde], so=so)
         print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
         ruim |= not f
-    print('REPROVADO' if ruim else 'APROVADO (11 casos, %d plantios reprovam)' % len(PLANTIOS))
+    print('REPROVADO' if ruim else 'APROVADO (12 casos, %d plantios reprovam)' % len(PLANTIOS))
     sys.exit(1 if ruim else 0)
 
 

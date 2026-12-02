@@ -402,6 +402,12 @@ def main():
         print('desempenho: semeado em', estado['desempenho_desde'])
     for modo, ref in DR.tarefas(agora, dict(estado, feitos=feitos)):
         iid = f'{modo}-{ref}'
+        if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:
+            med, sem = mes_aberto(executivo, ons, DR.DE.dias_do_mes(ref)[-1])
+            if med or sem:   # desempenho-mes-fechado: espera sem erro; no dia do teto a guarda do gerador recusa e a rodada sai vermelha
+                print(f'desempenho: mensal de {ref} espera o mês fechado (até o dia {DR.TETO_MENSAL_DIA}): medição sem {", ".join(med) or "—"} · '
+                      f'ONS sem {", ".join(sem) or "—"}')
+                continue
         try:
             if executivo is None:
                 raise RuntimeError('as entradas pesadas não foram baixadas (passo: %s)' % os.environ.get('PESADO_OK'))

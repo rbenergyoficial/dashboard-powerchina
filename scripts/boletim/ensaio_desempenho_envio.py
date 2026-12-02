@@ -40,7 +40,9 @@ def monta(pasta, boletim, soma_p50=None):
     ex = {'ref_conjunto_pela_soma': [{'ts': '2026-10-05 10:00', 'gref_publicado': 0, 'ger': 250, 'soma_usinas': 300}],
           'serie': [{'mes': '2026-10', 'dias': 31, 'w2_dias_completos': 30, 'disp_pct': 98.5, 'disp_cobertura_pct': 99.0}],
           'manchete_ufv': [{'mes': '2026-10', 'ufv': 'Complexo', 'fechado': 1, 'liq_gwh': '60.00', 'liq_fechada_gwh': '60.0000'},
-                           {'mes': '2026-11', 'ufv': 'Complexo', 'fechado': 0, 'liq_gwh': '40.00', 'liq_fechada_gwh': '40.0000'}]}
+                           {'mes': '2026-11', 'ufv': 'Complexo', 'fechado': 0, 'liq_gwh': '40.00', 'liq_fechada_gwh': '40.0000'}],
+          # desempenho-mes-fechado (02/12/2026): out/26 fechado na medição do Complexo e do PPA, dia a dia (o mensal só sai assim)
+          'serie_dia_ufv': [{'ufv': u, 'dia': f'2026-10-{d:02d}', 'liq_mwh': 1.0, 'parcial': False} for u in ('Complexo', 'PPA') for d in range(1, 32)]}
     json.dump(ex, open(os.path.join(pasta, 'executivo.json'), 'w', encoding='utf-8'))
     # out/26: 05/10 com a meia hora errada (10:00, gref 0 → soma 300: perda 25) + uma normal (10:30: perda 30) + uma sem limitação
     out = [linha('2026-10-05 10:00:00', 250, 260, 0), linha('2026-10-05 10:30:00', 200, 210, 260, 'CNF'), linha('2026-10-05 11:00:00', 300, None, 320)]

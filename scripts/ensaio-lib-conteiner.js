@@ -63,7 +63,8 @@ const MIGRADOS = {
   'audita-scada-raw.yml': { 'audita-scada-raw.js': null },                                     // etapa 4, auditorias e ensaios avulsos
   'benchmark-2025.yml': { 'gen-benchmark-ons.js': null },
   'way2-hist.yml': { 'backup-blob.js': null, 'gen-way2-hist.js': null, 'gen-agente-dia.js': null },   // etapa 4, os grandes diários
-  'scada.yml': { 'gen-scada.js': null, 'gen-scada-db-vigia.js': null, 'gen-scada-intake-watchdog.js': null },
+  // inversores-raw-vigia (29/11/2026) tirou o vigia da intake dos Inversores do scada.yml; a lista acompanha (boletim-pendencias, 02/12/2026)
+  'scada.yml': { 'gen-scada.js': null, 'gen-scada-db-vigia.js': null },
   'executivo.yml': { 'gen-benchmark-ons.js': null, 'gen-executivo.js': null, 'gen-irradiancia.js': null, 'gen-pr.js': null,   // etapa 4
     'gen-registro-projecao.js': null },
   'sungrow.yml': { 'gen-sungrow.js': null, 'gen-inv-logger.js': null, 'gen-pvstr-logger.js': null, 'gen-agente-dia.js': null, 'gen-alarmes-logger.js': null },   // etapa 4

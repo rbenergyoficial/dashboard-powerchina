@@ -360,6 +360,16 @@ def dados_mensal(pasta, m, agora, boletim_dir):
     hoje = agora[:10]
     if dias_do_mes(m)[-1] >= hoje:
         raise SystemExit('RECUSADO: o mensal só sai com o mês fechado (%s, hoje %s)' % (m, hoje))
+    # desempenho-mes-fechado (02/12/2026): o mensal de nov/26 foi ao grupo em 01/12 com 30/11 parcial na medição e sem o ONS de 30/11
+    # (líquida 56,99 em vez de 63,84 GWh, frustrada 13.185,69 em vez de 13.407,82 MWh). A regra do boletim_aprovado.py: todo dia do mês
+    # fechado na medição do Complexo e do PPA, e publicado pelo ONS.
+    ok = {(r.get('ufv'), r.get('dia')) for r in ex.get('serie_dia_ufv') or [] if r.get('liq_mwh') is not None and not r.get('parcial')}
+    abertos = [d for d in dias_do_mes(m) if ('Complexo', d) not in ok or ('PPA', d) not in ok]
+    publicados = {str(r.get('ts'))[:10] for r in (le(pasta, 'ons_restricao_%s.json' % m.replace('-', '_')) or {}).get('consolidado') or []}
+    sem_ons = [d for d in dias_do_mes(m) if d not in publicados]
+    if abertos or sem_ons:
+        raise SystemExit('RECUSADO: o mês %s não está fechado' % m + (' · medição sem o dia fechado: ' + ', '.join(abertos) if abertos else '')
+                         + (' · ONS sem o dia: ' + ', '.join(sem_ons) if sem_ons else ''))
     p50tab, fator = p50_do_boletim(os.path.join(boletim_dir, 'boletim_aprovado.py'))
     ps = pela_soma(ex)
     arq = le(pasta, 'ons_restricao_%s.json' % m.replace('-', '_'))
