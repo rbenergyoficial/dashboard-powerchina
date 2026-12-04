@@ -323,7 +323,9 @@ SLOTS_ = [f'{h:02d}:{m:02d}' for h in range(5, 19) for m in (0, 30)]
 # muda só texto de EIXO e de destaque, nenhum número do dado: a escala com unidade ("0 MW"…"300 MW", "MWh", "kWh/m²", "W/m²"), as horas
 # e a escala das miniaturas ("08h", "12h", "16h" e a meia/altura cheia), o balão do pico ("300,0 MW · 11:30") e do dia ("2.000 MWh"),
 # a legenda da curva que desce para baixo do gráfico e "· ━ meta do dia" na legenda das usinas. Antes: 8ada61b930a4… e 3a615d178089….
-OURO_VIS = {'2026-11-01': 'dca9aa9d379822fe690425e9ab431ed50d066f3454f433b1672c4079e96f4f9e', '2026-11-02': '8ff756114266ce1d52492a09b496803318fd38560600333c4bb3375727eacd39'}
+# boletim-faixa-sombreada (04/12/2026): no claro a faixa é cinza, não lilás: o subtítulo da curva por usina diz "faixa sombreada". Contra o
+# HEAD muda só esse trecho. Antes: dca9aa9d3798… e 8ff756114266….
+OURO_VIS = {'2026-11-01': '739b33ae47042234cc7f2ced0c1190e813ba9edde0317c6914312b1e050b3c7e', '2026-11-02': '97a2e25294c6129fa3c3f137103277bc0f001c0a990186dc0b972e5eb24928bb'}
 _EV_BOM = [['2026-11-02', '09:00:00', 'limite', 120, 'ENE', 'ENE_FREQ', 'COSR-NE', 'rdo', None, None],
            ['2026-11-02', '13:00:00', 'fim', None, None, None, 'COSR-NE', 'rdo', None, None],
            ['2026-11-03', '10:50:00', 'limite', 282, 'ENE', 'FLUXO', 'COSR-NE', 'rdo', None, None],

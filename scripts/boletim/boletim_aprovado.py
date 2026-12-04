@@ -557,7 +557,7 @@ def limitado_dia(dia):
 
 def curva_dia(dia, W=1000):
     """boletim-graficos-grafana (25/11/2026): acabamento do Grafana (linha de 2 px com degradê, grade fina nos dois eixos, região anotada,
-    balão no pico). MW da medição a cada 30 min; faixa lilás = intervalos com limite do ONS; o limite em degrau; a referência do ONS tracejada;
+    balão no pico). MW da medição a cada 30 min; faixa sombreada = intervalos com limite do ONS; o limite em degrau; a referência do ONS tracejada;
     irradiação no plano logo abaixo, no mesmo eixo de horas (nunca dois eixos)."""
     ts = slots(dia); n = len(ts); H1, H2 = 320, 112; L, R = 62, 14; bw = (W - L - R) / n; YI0 = H1 + H2 - 22
     g = [mw('Complexo', t) for t in ts]; on = [ONS30.get(t, {}) for t in ts]
@@ -674,13 +674,13 @@ def painel_curva_dia(dia):
     svg, resumo, pico = curva_dia(dia)
     leg = (f'<small><span style="color:{rot(GER)}">■</span> geração MW · <span style="color:{rot(CORTE)}">━</span> limite do ONS · '
            f'<span style="color:{rot(CORTE)}">▮</span> intervalo limitado · ┅ referência do ONS · <span style="color:{rot(IRR)}">■</span> irradiação</small>')
-    sub_u = 'MW a cada 30 min · faixa lilás = limite do ONS no conjunto'
+    sub_u = 'MW a cada 30 min · faixa sombreada = limite do ONS no conjunto'
     if ons_do_dia(dia)[0] == 'pendente':   # a legenda lista só as séries que estão na curva (sem a referência do ONS, que não publicou)
         dg = degraus_dia(dia)
         leg = (f'<small><span style="color:{rot(GER)}">■</span> geração MW · '
                + (f'<span style="color:{rot(CORTE)}">━</span> limite das ordens (Iqony) · <span style="color:{rot(CORTE)}">▮</span> período sob ordem · ' if dg else '')
                + f'<span style="color:{rot(IRR)}">■</span> irradiação</small>')
-        sub_u = 'MW a cada 30 min · faixa lilás = ordens do ONS (Iqony) no conjunto' if dg else 'MW a cada 30 min'
+        sub_u = 'MW a cada 30 min · faixa sombreada = ordens do ONS (Iqony) no conjunto' if dg else 'MW a cada 30 min'
     return (f'<div class="pn"><div class="pt"><h2>Curva do dia {ddmm(dia)} · Complexo</h2></div>{svg}<div class="leg lg-g">{leg}</div>'
             f'<div class="leg" style="justify-content:flex-start;margin-top:6px">{resumo} · pico de {nf(pico,1)} MW · medição de 30 min</div></div>'
             f'<div class="pn"><div class="pt"><h2>Curva do dia por usina</h2><small>{sub_u}</small></div>'

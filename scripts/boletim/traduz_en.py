@@ -17,7 +17,7 @@ F = {
  'Energética: excesso de geração no sistema · Confiabilidade elétrica: limite operativo da rede · Restrição elétrica: equipamento externo indisponível · Sistêmica × Local: se a causa está no sistema ou na região do conjunto':
  'Energy: excess generation in the system · Electrical reliability: grid operating limit · Electrical restriction: external equipment unavailable · Systemic × Local: whether the cause is in the system or in the region of the complex',
  'geração do dia e do mês · PR do mês · disponibilidade do mês': 'day and month generation · month PR · month availability',
- 'MW a cada 30 min · faixa lilás = limite do ONS no conjunto': 'MW every 30 min · lilac band = ONS limit on the complex',
+ 'MW a cada 30 min · faixa sombreada = limite do ONS no conjunto': 'MW every 30 min · shaded band = ONS limit on the complex',
  'razão e origem declaradas pelo ONS em cada intervalo': 'reason and origin declared by the ONS in each interval',
  'no ritmo fraco, não bate': 'at the weak pace, it misses',
  'Limitação do ONS no dia': 'ONS limitation on the day',
@@ -39,7 +39,7 @@ F = {
  'recebida no dia.': 'received on the day.', '; o registro das ordens recebidas está indisponível.': '; the record of the orders received is unavailable.',
  'h sob ordens do ONS (Iqony), de': 'h under ONS orders (Iqony), from', 'nenhuma ordem do ONS recebida no dia': 'no ONS order received on the day',
  'sem registro das ordens do ONS': 'no record of the ONS orders', 'limite das ordens (Iqony)': 'order limit (Iqony)',
- 'MW a cada 30 min · faixa lilás = ordens do ONS (Iqony) no conjunto': 'MW every 30 min · lilac band = ONS orders (Iqony) on the complex',
+ 'MW a cada 30 min · faixa sombreada = ordens do ONS (Iqony) no conjunto': 'MW every 30 min · shaded band = ONS orders (Iqony) on the complex',
  'MW a cada 30 min': 'MW every 30 min', 'ONS pendente': 'ONS pending', 'pendente': 'pending', 'coletor das ordens parado': 'order collector stopped',
  'Aviso: o coletor das ordens está parado; podem faltar ordens.': 'Warning: the order collector is stopped; orders may be missing.',
  'nenhum dia do mês apurado pelo ONS ainda': 'no day of the month assessed by the ONS yet',
