@@ -14,7 +14,7 @@
 const fs = require('fs'), os = require('os'), path = require('path');
 const LOTE = path.dirname(__dirname);
 const P = require(path.join(LOTE, 'gerador', 'programa.js')), C = require(path.join(LOTE, 'gerador', 'conferencia.js')), R = require(path.join(LOTE, 'gerador', 'rende.js'));
-const E = require(path.join(LOTE, 'envio', 'programacao_envio.js')), DP = require('./duble_programacao.js'), DW = require('./duble_wecom.js');
+const E = require(path.join(LOTE, 'envio', 'programacao_envio.js')), DP = require('./duble_programacao.js'), DW = require('./duble_wecom.js'), CT = require('./confere_texto.js');
 
 const FIXO = !process.env.CAI_JSON, CAI = process.env.CAI_JSON || process.env.CAI_FIXO || path.join(__dirname, 'cai_fixo.json'), PIPE   /* CAI_FIXO: o mesmo recorte, vindo de outro lugar (no pipeline ele desce do contêiner privado; o sha256 é conferido do mesmo jeito) */ = process.argv.includes('--pipeline');
 const SHA_FIXO = '979630acf12de5e4956368bdd43ac944d020cdba2e7524a3cd39359cd1d4231c';
@@ -81,8 +81,29 @@ const plantio = (nome, falhas, tipo) => { const pegou = falhas.filter((f) => f.i
 
   console.log('C · a mensagem e a decisão do envio');
   const mes = { pt: 'dezembro de 2026', en: 'December 2026' }, txt = E.texto({ resumo: rs, mes });
-  ok('texto em português e em inglês, com a semana e os números, em ' + Buffer.byteLength(txt, 'utf8') + ' bytes (limite 2048)', /semana de 30\/11 a 04\/12\/2026/.test(txt) && /week of 30\/11 to 04\/12\/2026/.test(txt) && txt.includes(rs.ocorrencias + ' atividades') && txt.includes(rs.horas + ' crew-hours') && Buffer.byteLength(txt, 'utf8') <= 2048);
-  ok('texto do pedido é msgtype "text" (o WeCom traduz); texto acima do limite é recusado', JSON.parse(E.pedidoTexto(txt)).msgtype === 'text' && (() => { try { E.pedidoTexto('x'.repeat(2049)); return false; } catch (e) { return true; } })());
+  /* cronograma-wecom-minimal (04/12/2026): o texto no formato aprovado (markdown em português; sem a fonte e sem a frase da folha), conferido
+     pelo confere_texto.js, que tira o esperado do resumo sem olhar o gerador do texto */
+  { const f0 = CT.confere(txt, rs); ok('texto no formato aprovado (markdown em português, ' + rs.ocorrencias + ' atividades da folha), em ' + Buffer.byteLength(txt, 'utf8') + ' bytes (limite 4096)', f0.length === 0, f0.join(' | ')); }
+  const R0 = { i: '2026-12-07', f: '2026-12-11', ocorrencias: 9, horas: 96, comEquipe: 9, aDefinir: 0, semDocumento: 0, naoLida: 0, atrasadas: 0, canceladas: 0, comDesligamento: 0 };
+  [['semana toda confirmada', R0], ['uma atividade só, confirmada', Object.assign({}, R0, { ocorrencias: 1, horas: 8, comEquipe: 1 })],
+    ['semana que vira o mês e o ano, com desligamento e cancelada', Object.assign({}, R0, { i: '2026-12-28', f: '2027-01-01', comEquipe: 6, aDefinir: 1, canceladas: 2, comDesligamento: 3 })],
+    ['uma atrasada e nada a definir (reenvio)', Object.assign({}, R0, { comEquipe: 5, semDocumento: 3, atrasadas: 1 }), true], ['duas atrasadas', Object.assign({}, R0, { comEquipe: 4, aDefinir: 3, atrasadas: 2 })],
+    ['semana sem atividade', Object.assign({}, R0, { ocorrencias: 0, horas: 0, comEquipe: 0 })], ['mil atividades (número com milhar)', Object.assign({}, R0, { ocorrencias: 1200, horas: 9600, comEquipe: 1000, aDefinir: 200 })]]
+    .forEach(([nome, r, re]) => { const t = E.texto({ resumo: r, mes, reenvio: !!re }), f = CT.confere(t, r, { reenvio: !!re }); ok('formato · ' + nome, f.length === 0, f.join(' | ')); });
+  ok('o pedido é msgtype "markdown" com o texto inteiro; 4096 bytes passam, 4097 são recusados', JSON.parse(E.pedidoTexto(txt)).msgtype === 'markdown' && JSON.parse(E.pedidoTexto(txt)).markdown.content === txt
+    && !!E.pedidoTexto('x'.repeat(4096)) && (() => { try { E.pedidoTexto('x'.repeat(4097)); return false; } catch (e) { return true; } })());
+  /* plantios no TEXTO: cada defeito do formato antigo ou do que o humano tirou tem de ser acusado pela conferência, pelo motivo certo */
+  plantio('texto do ar (antes do lote: texto simples PT + EN)', CT.confere((() => { const v = path.join(LOTE, 'Old', '20261204_antes_minimal', 'envio', 'programacao_envio.js');
+    return fs.existsSync(v) ? require(v).texto({ resumo: rs, mes }) : 'Programação de manutenção · semana de 30/11 a 04/12/2026'; })(), rs), 'titulo');
+  plantio('a fonte de volta', CT.confere(txt.replace('[Abrir', 'Fonte: Cronograma de Manutenção PL-MRT-2026-0155.\n[Abrir'), rs), 'lingua');
+  plantio('a frase da folha anexa de volta', CT.confere(txt.replace('[Abrir', '<font color="comment">Segue a folha em imagem e em PDF.</font>\n[Abrir'), rs), 'lingua');
+  plantio('o bloco em inglês de volta', CT.confere(txt + '\n\nMaintenance schedule · week of 30/11 to 04/12', rs), 'lingua');
+  plantio('contagem zero que aparece', CT.confere(txt.replace('\n\n[Abrir', '\n> <font color="warning">0 atrasadas</font>\n\n[Abrir'), rs), 'estado');
+  plantio('equipe confirmada em laranja', CT.confere(txt.replace('<font color="info">', '<font color="warning">'), rs), 'cor');
+  plantio('sem o link da Programação', CT.confere(txt.split('\n').slice(0, -1).join('\n'), rs), 'acao');
+  plantio('"Perna" no texto', CT.confere(txt.replace('com a equipe a definir', 'com a equipe a definir (Perna 1/4)'), rs), 'estado');
+  plantio('reenvio sem a marca "atualizada"', CT.confere(txt, rs, { reenvio: true }), 'titulo');
+  plantio('acima de 4096 bytes', CT.confere(txt.replace('[Abrir', 'x'.repeat(4100) + '\n[Abrir'), rs), 'bytes');
   const k0 = E.chave(sPt.fatos), fTroca = base({ linhas: trocadas, linguas: ['pt'] }).linguas.pt.semana.folha.fatos, k1 = E.chave(fTroca);
   ok('a chave do reenvio (tirada da folha em português) muda quando a equipe muda e não muda sem mudança', k0 !== k1 && k0 === E.chave(base({ linguas: ['pt'] }).linguas.pt.semana.folha.fatos));
   { const cega = (f) => E.chave(f.map((x) => Object.assign({}, x, { eq: '' }))); if (cega(sPt.fatos) === cega(fTroca)) { nPl += 1; console.log('  ok   plantio reprovado · chave que ignora a equipe não vê a troca (o critério acima a reprovaria)'); } else ruins.push('plantio chave cega'); }
@@ -106,11 +127,11 @@ const plantio = (nome, falhas, tipo) => { const pegou = falhas.filter((f) => f.i
   const roda = (W, G, dia, hm, k, monta, env) => E.rodada({ agoraMs: ms(dia, hm), semana: sem, chaveAtual: k, lido: true, registro: G, monta: monta || item(), posta: W.posta, espera: async () => {}, env: env || { WECOM_ROBO_MANUTENCAO_URL: DW.ROBO, MANUTENCAO_MODO: 'envio' } });
   let W = DW.cria(), G = DW.registro();
   const r1 = await roda(W, G, '2026-11-27', '16:30', k0);
-  ok('primeiro envio: texto, imagem e arquivo, nesta ordem', r1.enviado && W.mensagens.map((m) => m.tipo).join() === 'text,image,file' && W.uploads.length === 1 && W.recusas.length === 0, JSON.stringify(r1) + ' ' + W.recusas.join());
+  ok('primeiro envio: texto (markdown), imagem e arquivo, nesta ordem', r1.enviado && W.mensagens.map((m) => m.tipo).join() === 'markdown,image,file' && W.uploads.length === 1 && W.recusas.length === 0, JSON.stringify(r1) + ' ' + W.recusas.join());
   const r2 = await roda(W, G, '2026-11-27', '17:00', k0);
   ok('segunda rodada sem mudança: nenhuma mensagem nova', !r2.enviado && r2.motivo === 'sem_mudanca' && W.mensagens.length === 3);
   const r3 = await roda(W, G, '2026-11-30', '09:00', k1);
-  ok('programação mudou: reenvio marcado como ATUALIZAÇÃO / UPDATE', r3.enviado && r3.tipo === 'reenvio' && W.mensagens.length === 6 && /^ATUALIZAÇÃO · /.test(W.mensagens[3].texto) && /\nUPDATE · /.test(W.mensagens[3].texto));
+  ok('programação mudou: reenvio marcado "· atualizada" no título, no formato aprovado', r3.enviado && r3.tipo === 'reenvio' && W.mensagens.length === 6 && W.mensagens[3].tipo === 'markdown' && CT.confere(W.mensagens[3].texto, rs, { reenvio: true }).length === 0);
   ok('o registro guarda cada envio e o estado, sem o endereço do robô', G.blobs.size === 2 && [...G.blobs.values()].every((x) => x.corpo.estado === 'enviado') && !JSON.stringify([...G.blobs.values(), ...G.semanas.values()]).includes(DW.CHAVE));
   W = DW.cria(); G = DW.registro();
   const r4 = await roda(W, G, '2026-11-27', '16:30', k0, item(2 * 1024 * 1024 + 1));

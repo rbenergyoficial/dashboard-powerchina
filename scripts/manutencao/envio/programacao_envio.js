@@ -1,6 +1,7 @@
 /* cronograma-wecom (22/11/2026) · o ENVIO da programação de manutenção ao grupo do WeCom. MONTADO, NÃO PUBLICADO.
  *
- * Mesmo caminho do Boletim de Desempenho (api/src/boletim_envio.js): robô de grupo por webhook; o texto em msgtype "text" (o WeCom
+ * Mesmo caminho do Boletim de Desempenho (api/src/boletim_envio.js): robô de grupo por webhook; o texto (desde 04/12/2026, cronograma-wecom-minimal)
+ * em msgtype "markdown", em português, no estilo dos avisos da régua; ANTES ia em msgtype "text" (o WeCom
  * traduz para os colegas chineses; "markdown" não oferece a tradução), cada imagem em msgtype "image" (base64 + md5, no máximo 2 MB,
  * PNG ou JPG) e cada PDF por upload_media type=file com o multipart montado à mão, depois msgtype "file" (no máximo 20 MB).
  * `multipart`, `urlUpload`, `pedidoImagem` e `ROBO` são os do boletim_envio.js, por require (nenhuma cópia).
@@ -27,7 +28,7 @@ const B = () => { if (_B) return _B;
   _B = require(process.env.BOLETIM_ENVIO || (fs.existsSync(lado) ? lado : path.join(__dirname, '..', '..', '..', 'api', 'src', 'boletim_envio.js')));
   return _B; };
 
-const LIMITE_ARQ = 20 * 1024 * 1024, LIMITE_TEXTO = 2048, POR_MINUTO = 15;
+const LIMITE_ARQ = 20 * 1024 * 1024, LIMITE_TEXTO = 4096, POR_MINUTO = 15;   // 4096 = o limite do markdown do robô (cronograma-wecom-minimal)
 const CFG = { diaSemana: 5, hora: '16:00', reenvioDe: '07:00', reenvioAte: '19:00', reenviosDia: 2 };
 const NOME_ARQ = /^[A-Za-z0-9_.-]{1,120}\.(png|pdf)$/;
 
@@ -58,28 +59,38 @@ function decide({ agoraMs, semana, chaveAtual, reg, lido, cfg }) {
   return { faz: 'reenvio', motivo: 'programacao_mudou' };
 }
 
-/* ── a mensagem: texto simples, português e inglês na mesma mensagem ── */
+/* ── a mensagem (cronograma-wecom-minimal, 04/12/2026): markdown em português, no estilo dos avisos da régua (gestao-alertas-minimal).
+      Humano, 04/12/2026: "Markdown em português" e "Saem fonte e folha" (a prévia previa_texto_minimal.html).
+      · título curto em negrito com a semana sem o ano (07 a 11/12; 28/12 a 01/01); no reenvio, " · atualizada" no fim;
+      · uma linha de contexto em cinza: atividades e horas de dupla; "com desligamento" só quando houver;
+      · os estados em citação, um por linha, só os que têm valor, com as palavras da legenda da folha: confirmada em verde (info); a definir,
+        sem documento e atrasada em laranja (warning); cancelada em cinza. Tudo confirmado = "todas com a equipe confirmada";
+      · a ação numa linha só, o link "Abrir a Programação". Sem rodapé: a frase da folha anexa e a da fonte saem.
+      O markdown NÃO mostra o "Traduzir" do WeCom (escolha do humano, sabendo disso): o inglês fica na folha EN anexa.
+      `mes` e `linguas` ficam na assinatura (o timer ainda os passa) e não mudam mais o texto. Só número e data entram: nada a limpar. ── */
 const dm = (s) => s.slice(8, 10) + '/' + s.slice(5, 7);
-function texto({ resumo, reenvio, mes, linguas }) {
-  const r = resumo, n = (v, l) => v.toLocaleString(l), bl = [];
-  const pt = () => [(reenvio ? 'ATUALIZAÇÃO · ' : '') + 'Programação de manutenção · semana de ' + dm(r.i) + ' a ' + dm(r.f) + '/' + r.f.slice(0, 4),
-    n(r.ocorrencias, 'pt-BR') + ' atividades · ' + n(r.horas, 'pt-BR') + ' h de dupla',
-    'Equipe: ' + r.comEquipe + ' confirmadas · ' + r.aDefinir + ' a definir · ' + r.semDocumento + ' sem documento ainda' + (r.atrasadas ? ' · ' + r.atrasadas + ' atrasadas' : ''),
-    r.comDesligamento ? 'Com desligamento: ' + r.comDesligamento : '',
-    'Segue a folha em imagem e em PDF' + (mes ? ', com o cronograma de ' + mes.pt : '') + '.',
-    'Fonte: Cronograma de Manutenção PL-MRT-2026-0155 e Programação do SIGO Gestão.'].filter(Boolean).join('\n');
-  const en = () => [(reenvio ? 'UPDATE · ' : '') + 'Maintenance schedule · week of ' + dm(r.i) + ' to ' + dm(r.f) + '/' + r.f.slice(0, 4),
-    n(r.ocorrencias, 'en-US') + ' activities · ' + n(r.horas, 'en-US') + ' crew-hours',
-    'Crew: ' + r.comEquipe + ' confirmed · ' + r.aDefinir + ' to be assigned · ' + r.semDocumento + ' without document yet' + (r.atrasadas ? ' · ' + r.atrasadas + ' overdue' : ''),
-    r.comDesligamento ? 'With shutdown: ' + r.comDesligamento : '',
-    'Sheet attached as image and PDF' + (mes ? ', with the ' + mes.en + ' schedule' : '') + '.',
-    'Source: Maintenance Schedule PL-MRT-2026-0155 and the SIGO Gestão schedule.'].filter(Boolean).join('\n');
-  (linguas || ['pt', 'en']).forEach((l) => bl.push(l === 'pt' ? pt() : en()));
-  return bl.join('\n\n');
+const LINK_PROGRAMACAO = 'https://sigo.rbenergy.com.br/gestao/#programacao';
+const cor = (c, t) => '<font color="' + c + '">' + t + '</font>';
+const semanaCurta = (i, f) => (i.slice(0, 7) === f.slice(0, 7) ? i.slice(8, 10) : dm(i)) + ' a ' + dm(f);
+function texto({ resumo, reenvio }) {
+  const r = resumo, n = (v) => Number(v || 0).toLocaleString('pt-BR'), pl = (v, um, varios) => n(v) + ' ' + (v === 1 ? um : varios);
+  const ctx = r.ocorrencias ? [pl(r.ocorrencias, 'atividade', 'atividades'), n(r.horas) + ' h de dupla'] : ['nenhuma atividade programada'];
+  if (r.comDesligamento) ctx.push(n(r.comDesligamento) + ' com desligamento');
+  const est = [];
+  if (r.ocorrencias && r.comEquipe === r.ocorrencias) est.push(cor('info', r.ocorrencias === 1 ? 'com a equipe confirmada' : 'todas com a equipe confirmada'));
+  else {
+    if (r.comEquipe) est.push(cor('info', n(r.comEquipe) + ' com a equipe confirmada'));
+    if (r.aDefinir) est.push(cor('warning', n(r.aDefinir) + ' com a equipe a definir'));
+    if (r.semDocumento) est.push(cor('warning', n(r.semDocumento) + ' sem documento ainda'));
+    if (r.atrasadas) est.push(cor('warning', pl(r.atrasadas, 'atrasada', 'atrasadas')));
+    if (r.canceladas) est.push(cor('comment', pl(r.canceladas, 'cancelada', 'canceladas')));
+  }
+  return ['**Manutenção programada · semana de ' + semanaCurta(r.i, r.f) + (reenvio ? ' · atualizada' : '') + '**', cor('comment', ctx.join(' · ')), '',
+    ...(est.length ? [est.map((e) => '> ' + e).join('\n'), ''] : []), '[Abrir a Programação](' + LINK_PROGRAMACAO + ')'].join('\n');
 }
 function pedidoTexto(t) {
   if (!t || Buffer.byteLength(t, 'utf8') > LIMITE_TEXTO) throw new Error('texto vazio ou acima de ' + LIMITE_TEXTO + ' bytes');
-  return JSON.stringify({ msgtype: 'text', text: { content: t } });
+  return JSON.stringify({ msgtype: 'markdown', markdown: { content: t } });
 }
 
 /* ── manda um item: { id, texto, imagens:[{nome, buf}], arquivos:[{nome, buf}] }. TUDO é conferido antes do primeiro pedido:

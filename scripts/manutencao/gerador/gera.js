@@ -49,7 +49,7 @@ function pasta({ cai, linhas, lido, hoje, ref, gerado, geradoMs, saida, marca, m
     y.png.forEach((p) => L.push('  ' + path.basename(p.arquivo) + ' · ' + p.largura + '×' + p.altura + ' · ' + p.bytes + ' bytes · sha256 ' + sha(p.arquivo)));
     L.push('  ' + path.basename(y.pdf.arquivo) + ' · ' + y.pdf.paginas + ' página(s) · ' + y.pdf.bytes + ' bytes · sha256 ' + sha(y.pdf.arquivo)); }));
   const texto = E.texto({ resumo: res.resumo, mes: res.mes ? { pt: res.mes.pt, en: res.mes.en } : null });
-  L.push('', 'MENSAGEM QUE ACOMPANHA (texto simples, msgtype "text")', '---', texto, '---');
+  L.push('', 'MENSAGEM QUE ACOMPANHA (markdown em português, msgtype "markdown")', '---', texto, '---');
   fs.writeFileSync(path.join(saida, 'conferencia.txt'), L.join('\n') + '\n', 'utf8');
   fs.writeFileSync(path.join(saida, 'resumo.json'), JSON.stringify(res), 'utf8');   // por último
   return { resumo: res, conferencia: L.join('\n') };

@@ -18,24 +18,29 @@
    "bytes": 8424
   },
   {
+   "arquivo": "scripts/manutencao/ensaio/confere_texto.js",
+   "sha256": "b84c5faf015538385b5fd6164efb2e3abdd423b24ec037379f13863050b068f5",
+   "bytes": 4633
+  },
+  {
    "arquivo": "scripts/manutencao/ensaio/duble_programacao.js",
    "sha256": "419a4109ba5f5e5d3b4e4f2c1d67320f6590a5496e39fe011d93f742901bed76",
    "bytes": 1970
   },
   {
    "arquivo": "scripts/manutencao/ensaio/duble_wecom.js",
-   "sha256": "1d37d59cefe09936f8086d56032af20f55365849931f46b9b2e2f3284a6fc830",
-   "bytes": 4209
+   "sha256": "5c3f5dcb9adcf22fab28b714a9c46e854e4afa125405a95f9d30f3c201ea38b9",
+   "bytes": 4576
   },
   {
    "arquivo": "scripts/manutencao/ensaio/ensaio.js",
-   "sha256": "4b2532668346bc5c3abc8c5de4f3a5d951e25846d950f9612ba9379c0afd4e9b",
-   "bytes": 30166
+   "sha256": "afb1f75dfe2544033c49f621d7786749c7c3cf5a2018211f24b9ceb89b7dfd76",
+   "bytes": 33264
   },
   {
    "arquivo": "scripts/manutencao/envio/programacao_envio.js",
-   "sha256": "1c639255c03fa9aaf7a74a31e098ac4d6f70b0bc7a80ba31befbb479fa4bc3ef",
-   "bytes": 11695
+   "sha256": "d1882b725559f1862dfdbfd4b39010e1f6fb768ee726a8b22029c0c24b2cf042",
+   "bytes": 12912
   },
   {
    "arquivo": "scripts/manutencao/fonte_cronograma/acervo/cai/index.html",
@@ -79,8 +84,8 @@
   },
   {
    "arquivo": "scripts/manutencao/gerador/gera.js",
-   "sha256": "a3c944421f383a4e5b674a2ccb02bc93855ef235b1af0e9a1fee20d6da94d791",
-   "bytes": 8624
+   "sha256": "4d4a67af847191c85173960f224c7ba6796f64c3eab4b073ba394e9e472e9051",
+   "bytes": 8637
   },
   {
    "arquivo": "scripts/manutencao/gerador/logo_intrepid.png",

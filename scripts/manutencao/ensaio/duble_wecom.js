@@ -1,5 +1,5 @@
 /* cronograma-wecom · DUBLÊ do robô de grupo do WeCom (NÃO é o WeCom: não prova a rota, o grupo, a chave nem os códigos de erro reais).
- * Aceita o que o boletim_envio.js manda hoje com sucesso e recusa o que passa dos limites registrados no projeto: texto em msgtype "text"
+ * Aceita o que o boletim_envio.js manda hoje com sucesso e recusa o que passa dos limites registrados no projeto: texto em msgtype "text" (e, desde 04/12/2026, markdown até 4096 bytes)
  * até 2048 bytes, imagem PNG ou JPG até 2 MB com md5 que confere, arquivo até 20 MB por upload_media (multipart com name="media",
  * filename e filelength iguais ao conteúdo), no máximo 20 mensagens por minuto. Os errcode daqui são do dublê (9xxx), não os da Tencent. */
 'use strict';
@@ -27,6 +27,7 @@ function cria() {
     let j; try { j = JSON.parse(corpo); } catch (e) { return nega(9007, 'corpo que não é JSON'); }
     const agora = Date.now(); if (S.mensagens.filter((x) => agora - x.t < 60000).length >= 20) return nega(9008, 'mais de 20 mensagens por minuto');
     if (j.msgtype === 'text') { if (!j.text || !j.text.content || Buffer.byteLength(j.text.content, 'utf8') > 2048) return nega(9010, 'texto vazio ou acima de 2048 bytes'); S.mensagens.push({ t: agora, tipo: 'text', texto: j.text.content }); }
+    else if (j.msgtype === 'markdown') { if (!j.markdown || !j.markdown.content || Buffer.byteLength(j.markdown.content, 'utf8') > 4096) return nega(9015, 'markdown vazio ou acima de 4096 bytes'); S.mensagens.push({ t: agora, tipo: 'markdown', texto: j.markdown.content }); }   // cronograma-wecom-minimal (04/12/2026)
     else if (j.msgtype === 'image') { const b = Buffer.from((j.image || {}).base64 || '', 'base64');
       if (b.length > 2 * 1024 * 1024) return nega(9011, 'imagem acima de 2 MB');
       if (crypto.createHash('md5').update(b).digest('hex') !== j.image.md5) return nega(9012, 'md5 da imagem não confere');
