@@ -62,6 +62,20 @@ def carimbo(at):
 PARADO = '2026-11-27T18:14:02Z'   # a última rodada completa antes da pane de 27/11 a 02/12
 
 
+def pela_soma(*ts):
+    """boletim-mensal-ressalva-ons: as meias horas em que a referência do conjunto entrou pela soma das usinas"""
+    def f(d):
+        p = os.path.join(d, 'executivo.json')
+        e = json.load(open(p, encoding='utf-8'))
+        e['ref_conjunto_pela_soma'] = [{'ts': t, 'gref_publicado': 0, 'disp_publicada': 0, 'ger': 1, 'soma_usinas': 2} for t in ts]
+        json.dump(e, open(p, 'w', encoding='utf-8'))
+    return f
+
+
+def visivel(h):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'<style>.*?</style>', '', h or '', flags=re.S)))
+
+
 def potencial(d, linha=None):
     """a linha do Complexo de novembro na serie_ufv (o potencial do ONS do mês); linha=False tira a linha"""
     p = os.path.join(d, 'executivo.json')
@@ -200,6 +214,24 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ, ds=DESEMP):
         ok(0 < i < j and 'continue' in rod[i:j], 'rodada: o diário e o mensal têm de esperar a rodada completa antes de gerar')
         i, j = rod.find('rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])'), rod.find('item = F.valida_item(DR.gera_item(')
         ok(0 < i < j and 'continue' in rod[i:j], 'rodada: o Desempenho mensal tem de esperar a rodada completa antes de gerar')
+    # boletim-mensal-ressalva-ons (06/12/2026)
+    if quer('soma'):
+        r = roda(src, 'mensal', '2026-11-30', pela_soma('2026-10-23 10:00', '2026-11-03 09:00', '2026-11-27 10:00', '2026-11-28 10:00', '2026-11-28 10:30', '2026-12-05 10:30'))
+        v = visivel(r[3])
+        ok('* Nos dias 03/11, 27/11–28/11 (4 meias horas), a referência do conjunto é a soma das referências das usinas' in v, 'soma: a nota tem de dizer os dias e as meias horas do mês')
+        ok('Provisório até o ONS republicar a referência de 03/11, 27/11–28/11.' in v, 'soma: o fato do corte tem de dizer que é provisório')
+        ok('h de restrição *' in v and 'do potencial apurado pelo ONS *' in v, 'soma: os dois cartões do corte têm de levar o asterisco')
+        T = {'__name__': 'traduz_x'}
+        exec(compile(tr, 'traduz_x', 'exec'), T)
+        e = visivel(T['traduz'](r[3] or ''))
+        ok('* On 3 Nov, 27 Nov–28 Nov (4 half-hours), the reference of the complex is the sum of the plant references' in e
+           and 'may change.' in e and 'Provisional until the ONS republishes the reference for 3 Nov, 27 Nov–28 Nov.' in e, 'soma: a nota em inglês')
+        ok(not T['RESTO'].search(re.sub('Participações', '', e)), 'soma: sobrou português no inglês')
+    if quer('soma_nada'):
+        # só outubro e dezembro na lista: novembro sai sem nota e igual ao mês sem lista nenhuma
+        a, b = visivel(roda(src, 'mensal', '2026-11-30', pela_soma('2026-10-23 10:00', '2026-12-05 10:30'))[3]), visivel(roda(src, 'mensal', '2026-11-30')[3])
+        sem_hora = lambda x: re.sub(r'gerado no SIGO em [\d/]+ (?:às )?[\d:]+', '', x)
+        ok(a and sem_hora(a) == sem_hora(b) and 'soma das referências' not in a and 'Provisório' not in a and 'ONS *' not in a, 'soma: mês sem meia hora trocada não leva nota nem asterisco')
     if quer('ingles'):
         T = {'__name__': 'traduz_x'}
         exec(compile(tr, 'traduz_x', 'exec'), T)
@@ -241,6 +273,13 @@ PLANTIOS = [
     ('rodada não espera a rodada completa', 'rodada', 'rc = sem_rodada_completa(executivo, dia)', 'rc = None', ('rc_rodada',)),
     ('rodada aceita sem carimbo', 'rodada', "        return at or 'sem carimbo'\n", '        return None\n', ('rc_rodada',)),
     ('Desempenho não espera a rodada completa', 'rodada', 'rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])', 'rc = None', ('rc_rodada',)),
+    # boletim-mensal-ressalva-ons (06/12/2026)
+    ('mensal sem a nota', 'gerador', "</div>{nota_soma}\n", "</div>\n", ('soma',)),
+    ('mensal sem o provisório', 'gerador', "%.{prov_soma}'", "%.'", ('soma',)),
+    ('cartão do corte sem asterisco', 'gerador', "'do potencial apurado pelo ONS' + ast)", "'do potencial apurado pelo ONS')", ('soma',)),
+    ('nota com a lista inteira, não a do mês', 'gerador', " if str(x.get('ts'))[:7] == MES})", '})', ('soma', 'soma_nada')),
+    ('nota sem juntar os dias seguidos', 'gerador', '== dt.timedelta(days=1): _trechos', '== dt.timedelta(days=0): _trechos', ('soma',)),
+    ('tradutor sem a nota', 'traduz', " 'Provisório até o ONS republicar a referência de': 'Provisional until the ONS republishes the reference for',", '', ('soma',)),
     ('tradutor sem o potencial', 'traduz', " 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',", '', ('ingles',)),
 ]
 
@@ -260,7 +299,7 @@ def main():
         f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo), 'desemp': dict(ds=alvo)}[onde], so=so)
         print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
         ruim |= not f
-    print('REPROVADO' if ruim else 'APROVADO (18 casos, %d plantios reprovam)' % len(PLANTIOS))
+    print('REPROVADO' if ruim else 'APROVADO (20 casos, %d plantios reprovam)' % len(PLANTIOS))
     sys.exit(1 if ruim else 0)
 
 

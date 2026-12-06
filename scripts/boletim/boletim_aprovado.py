@@ -803,6 +803,18 @@ else:
     if not _cm or not _cm.get('potencial_mwh') or _cm.get('cortado_mwh') is None:
         raise SystemExit('RECUSADO: sem o potencial do ONS de %s para o corte do mês' % MES)
     corte_mes = _cm['cortado_mwh'] / _cm['potencial_mwh'] * 100
+    # boletim-mensal-ressalva-ons (humano, 06/12/2026: "Sim, prepare"): nas meias horas em que a referência do conjunto entrou pela soma das
+    # usinas (ref_conjunto_pela_soma), o mensal diz os dias e que o corte pode mudar. A lista encolhe sozinha quando o ONS republica.
+    _ts = sorted({str(x['ts']) for x in EX.get('ref_conjunto_pela_soma') or [] if str(x.get('ts'))[:7] == MES})
+    _trechos = []
+    for _d in sorted({t[:10] for t in _ts}):
+        if _trechos and dt.date.fromisoformat(_d) - dt.date.fromisoformat(_trechos[-1][1]) == dt.timedelta(days=1): _trechos[-1][1] = _d
+        else: _trechos.append([_d, _d])
+    _dias_soma = ', '.join(ddmm(a) if a == b else f'{ddmm(a)}–{ddmm(b)}' for a, b in _trechos)
+    ast = ' *' if _ts else ''
+    nota_soma = (f'<div class="leg" style="justify-content:flex-start">* Nos dias {_dias_soma} ({len(_ts)} {"meia hora" if len(_ts) == 1 else "meias horas"}), a referência do '
+                 'conjunto é a soma das referências das usinas publicadas pelo ONS, até o ONS republicar a do conjunto. O impedido e o corte do mês podem mudar.</div>') if _ts else ''
+    prov_soma = f' Provisório até o ONS republicar a referência de {_dias_soma}.' if _ts else ''
     hist = sorted([(r['liq_mwh'], r['dia']) for r in EX['serie_dia_ufv'] if r['ufv'] == 'Complexo' and r['liq_mwh'] and not r['parcial'] and r['dia'] <= DIA], reverse=True)
     rank = next(i for i, (_, d) in enumerate(hist) if d == melhor) + 1
     f = [('▲' if cx['tot'] >= cx['meta'] else '▼', OK if cx['tot'] >= cx['meta'] else RUIM,
@@ -810,7 +822,7 @@ else:
          ('●', COR['PPA'], f'PPA fechou com <b>{nf(pp["pct"],1)}%</b> da meta ({nf(pp["tot"],2)} de {nf(pp["meta"],2)} MWh)' + (f', meta batida em {ddmm(pp["bateu"])}.' if pp['bateu'] else '.')),
          ('★', GER, f'Melhor dia: <b>{ddmm(melhor)}</b> com {nf(LIQ[("Complexo",melhor)][0],2)} MWh' + (', <b>recorde histórico</b>' if rank == 1 else f', {rank}º maior desde set/2025') + f'. {acima} de {NT} dias acima da meta diária.'),
          ('◆', CORTE, f'ONS impediu <b>{nf(imp_mes,2)} MWh</b> em {nf(hr_mes,1)} h ({nf(corte_mes,1)}% do potencial apurado pelo ONS); maior corte em {ddmm(maior_c)} ({nf(SD[maior_c]["cortado_mwh"],2)} MWh). '
-                          f'Na comparação regional (impedida ÷ gerada + impedida): Mauriti {nf(b_m["nosso"],1)}%, Abaiara {nf(b_m["abaiara"],1)}%, Nordeste {nf(b_m["ne"],1)}%.'),
+                          f'Na comparação regional (impedida ÷ gerada + impedida): Mauriti {nf(b_m["nosso"],1)}%, Abaiara {nf(b_m["abaiara"],1)}%, Nordeste {nf(b_m["ne"],1)}%.{prov_soma}'),
          ('◐', OK, f'PR do mês {nf(pm,1)}% ({nf(pcm,1)}% sem o corte) e disponibilidade de {nf(dsm,2)}%.')]
     corpo = f"""
 <div class="pn"><div class="pt"><h2>Meta de {MES_NOME} · resultado</h2><small>energia líquida · Valor Garantido {MES_NOME}/{MES[:4]}</small></div>
@@ -821,11 +833,11 @@ else:
  {kpi(IRR,'Irradiação do mês',nf(sum(irm),2),'kWh/m²',f'média {nf(sum(irm)/len(irm),2)} por dia')}
  {kpi(COR['Complexo'],'PR do mês',nf(pm,1),'%',f'sem o corte {nf(pcm,1)}%')}
  {kpi(OK,'Disponibilidade',nf(dsm,2),'%','inversores nas horas de sol')}
- {kpi(CORTE,'Impedido pelo ONS',nf(imp_mes,2),'MWh',f'{nf(hr_mes,1)} h de restrição')}
- {kpi(CORTE,'Corte do mês',nf(corte_mes,1),'%','do potencial apurado pelo ONS')}
+ {kpi(CORTE,'Impedido pelo ONS',nf(imp_mes,2),'MWh',f'{nf(hr_mes,1)} h de restrição{ast}')}
+ {kpi(CORTE,'Corte do mês',nf(corte_mes,1),'%','do potencial apurado pelo ONS' + ast)}
  {kpi(COR['PPA'],'PPA no mês',nf(pp['tot'],2),'MWh',f'{nf(pp["pct"],1)}% da meta')}
  {card_p50(dias_mes, cx['tot'], imp_mes)}
-</div>
+</div>{nota_soma}
 <div class="pn"><div class="pt"><h2>Dia a dia de {MES_NOME} · Complexo</h2></div>{barras_ger_irr(dias_mes)}<div class="leg lg-g">{LEG}</div></div>
 {painel_mes_ufv(dias_mes, f'Dia a dia de {MES_NOME} por usina')}
 <div class="pn"><div class="pt"><h2>Corte do ONS · comparação regional</h2><small>energia impedida ÷ (gerada + impedida)</small></div>{bench([(f'{MES_NOME.capitalize()}', b_m), (f'Mês anterior ({mant:%m/%Y})', corte_bench(dias_ant))])}</div>

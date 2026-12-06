@@ -64,6 +64,12 @@ F = {
  'energia líquida · Valor Garantido': 'net energy · Guaranteed Value', 'da meta do mês': 'of month target', 'acima da meta do dia': 'above the day target',
  'acima da meta diária': 'above the daily target', 'abaixo de': 'below', 'acima da meta': 'above target', 'abaixo da meta': 'below target', 'da meta': 'of target',
  'Complexo fechou com': 'The complex closed with', 'PPA fechou com': 'PPA closed with', 'ONS limitou a usina por': 'The ONS limited the complex for',
+ # boletim-mensal-ressalva-ons (06/12/2026)
+ 'Nos dias': 'On', 'meias horas': 'half-hours', 'meia hora': 'half-hour',
+ 'a referência do conjunto é a soma das referências das usinas publicadas pelo ONS, até o ONS republicar a do conjunto.':
+ 'the reference of the complex is the sum of the plant references published by the ONS, until the ONS republishes the one for the complex.',
+ 'O impedido e o corte do mês podem mudar.': 'The curtailed energy and the curtailment of the month may change.',
+ 'Provisório até o ONS republicar a referência de': 'Provisional until the ONS republishes the reference for',
  'ONS impediu': 'The ONS curtailed', 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',
  'Na comparação regional (impedida ÷ gerada + impedida):': 'In the regional comparison (curtailed ÷ generated + curtailed):', 'estimativa de': 'estimated at', 'não gerados.': 'not generated.', 'com o limite do ONS': 'with ONS limit',
  'h com limite do ONS, de': 'h with ONS limit, from', 'limite mínimo': 'minimum limit', 'pico de': 'peak of', 'medição de 30 min': '30-min metering',
