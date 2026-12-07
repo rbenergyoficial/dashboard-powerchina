@@ -7,6 +7,7 @@ boletim-corte-potencial-ons); cada trava tem um PLANTIO (o código sem ela) que 
 boletim-rodada-completa (02/12/2026): o período só sai com rodada COMPLETA do executivo depois do fim dele (carimbo `atualizado` a partir das
 00:00 de Brasília do dia seguinte); de 27/11 16:13 a 02/12 09:16 só o remendo de 5 min o atualizou (a última completa: 27/11 18:14:02Z).
     python ensaio_boletim_mensal.py     sai 0 = aprovado; 1 = algum caso falhou ou algum plantio passou"""
+import contextlib
 import io
 import json
 import os
@@ -67,9 +68,37 @@ def pela_soma(*ts):
     def f(d):
         p = os.path.join(d, 'executivo.json')
         e = json.load(open(p, encoding='utf-8'))
+        e['acerto_projecao'] = [{'dia': 27, 'erro_abs_pp': 2.4}, {'dia': 28, 'erro_abs_pp': 1.7}]   # boletim-recupera-diario: a faixa do dia refeito
         e['ref_conjunto_pela_soma'] = [{'ts': t, 'gref_publicado': 0, 'disp_publicada': 0, 'ger': 1, 'soma_usinas': 2} for t in ts]
         json.dump(e, open(p, 'w', encoding='utf-8'))
     return f
+
+
+def recupera(rod, rec, sobra=(), tela=None, boom=None, env=None, ons=('2026-11-30',), exe=True, ruins=()):
+    """boletim-recupera-diario: o recupera_diario da rodada com o gera de mentira. Devolve (erro, índice, erros, pasta existe?, ENVIADOS, TELA_ERROS, chamadas)"""
+    import datetime
+    import shutil
+    with tempfile.TemporaryDirectory() as d:
+        chamadas = []
+        m = {'__name__': 'rodada_x', 'dt': datetime, 'os': type('O', (), {'environ': dict(env or {}), 'path': os.path}), 'shutil': shutil, 'SAI': d,
+             'ENVIADOS': {}, 'TELA_ERROS': {}}
+
+        def gera(modo, dia, render):
+            chamadas.append((modo, dia))
+            os.makedirs(os.path.join(d, 'diario', dia))
+            m['ENVIADOS']['diario-' + dia] = ['x']
+            if tela:
+                m['TELA_ERROS']['diario-' + dia] = tela
+            if boom:
+                raise SystemExit(boom)
+            return {}, {}, list(sobra), 'boletim/diario/' + dia
+        m['gera'] = gera
+        i = rod.index('def recupera_diario(')
+        exec(rod[i:rod.index('\ndef ', i + 5)], m)
+        ind, erros = {'diario': {'2026-11-30': {'gerado': 'antes'}}}, []
+        with contextlib.redirect_stdout(io.StringIO()):   # o ::error:: de mentira não vira anotação no GitHub
+            e = m['recupera_diario'](rec, datetime.datetime(2026, 12, 6, 19, 0), {} if exe else None, set(ons), list(ruins), ind, True, erros)
+        return e, ind['diario'], erros, os.path.exists(os.path.join(d, 'diario', '2026-11-30')), m['ENVIADOS'], m['TELA_ERROS'], chamadas
 
 
 def visivel(h):
@@ -84,7 +113,7 @@ def potencial(d, linha=None):
     json.dump(e, open(p, 'w', encoding='utf-8'))
 
 
-def roda(src, modo, dia, mexe=None, pub=None, pot=None):
+def roda(src, modo, dia, mexe=None, pub=None, pot=None, refeito=''):
     """(código de saída, stderr, resumo | None, html | None) do boletim sobre a forja de out e nov"""
     EB.DIAS_ = OUT + NOV
     with tempfile.TemporaryDirectory() as d:
@@ -94,7 +123,7 @@ def roda(src, modo, dia, mexe=None, pub=None, pot=None):
             mexe(d)
         io.open(os.path.join(d, 'boletim_ci.py'), 'w', encoding='utf-8').write(P.branco(P.prepara(src)))
         env = dict(os.environ, BOLETIM_DIR=d, BOLETIM_LOGO=os.path.join(AQUI, 'logo_intrepid_800.png'), TEMA='claro', PYTHONPATH=AQUI,
-                   PYTHONIOENCODING='utf-8')
+                   PYTHONIOENCODING='utf-8', BOLETIM_RECUPERA_DIARIO=refeito)
         r = subprocess.run([sys.executable, os.path.join(d, 'boletim_ci.py'), modo, dia], cwd=d, env=env, capture_output=True, text=True,
                            encoding='utf-8', timeout=180)
         base = 'diario' if modo == 'diario' else 'mensal_' + dia[:7]
@@ -232,6 +261,55 @@ def casos(src=APROVADO, rod=RODADA, so=None, tr=TRADUZ, ds=DESEMP):
         a, b = visivel(roda(src, 'mensal', '2026-11-30', pela_soma('2026-10-23 10:00', '2026-12-05 10:30'))[3]), visivel(roda(src, 'mensal', '2026-11-30')[3])
         sem_hora = lambda x: re.sub(r'gerado no SIGO em [\d/]+ (?:às )?[\d:]+', '', x)
         ok(a and sem_hora(a) == sem_hora(b) and 'soma das referências' not in a and 'Provisório' not in a and 'ONS *' not in a, 'soma: mês sem meia hora trocada não leva nota nem asterisco')
+    # boletim-recupera-diario (06/12/2026)
+    if quer('refeito'):
+        um, dois = pela_soma('2026-11-30 10:00'), pela_soma('2026-11-29 10:00', '2026-11-30 10:00', '2026-12-05 10:30')
+
+        def cortado(d):   # o dia com energia impedida: o fato e o cartão do impedido só existem com ela
+            dois(d)
+            p = os.path.join(d, 'executivo.json')
+            e = json.load(open(p, encoding='utf-8'))
+            e['serie_diaria'] = [x for x in e['serie_diaria'] if x['dia'] != '2026-11-30'] + [{'dia': '2026-11-30', 'cortado_mwh': 283.3, 'horas_restricao': 7.5}]
+            json.dump(e, open(p, 'w', encoding='utf-8'))
+        r = roda(src, 'diario', '2026-11-30', cortado, refeito='2026-11-30')
+        v = visivel(r[3])
+        ok(r[2] and abs(r[2]['complexo']['tot'] - soma('Complexo')) < .01, 'refeito: o diário de 30/11 tem de somar os 30 dias (%s)' % r[1][-300:])
+        ok('* Nos dias 29/11–30/11 (2 meias horas), a referência do conjunto' in v and 'h de restrição *' in v and 'Impedido pelo ONS no dia' in v and 'h de limitação *' in v, 'refeito: o diário refeito leva a nota e o asterisco')
+        ok('Provisório até o ONS republicar a referência de 29/11–30/11.' in v, 'refeito: o fato do corte diz que é provisório')
+        ok('* No dia 30/11 (1 meia hora), a referência do conjunto' in visivel(roda(src, 'diario', '2026-11-30', um, refeito='2026-11-30')[3]), 'refeito: um dia só é "No dia"')
+        T = {'__name__': 'traduz_x'}
+        exec(compile(tr, 'traduz_x', 'exec'), T)
+        ok('On 30 Nov (1 half-hour), the reference' in T['num_en'](T['frase_en'](T['data_en']('* No dia 30/11 (1 meia hora), a referência do conjunto é a soma das referências das usinas '
+           'publicadas pelo ONS, até o ONS republicar a do conjunto.'))), 'refeito: "No dia" em inglês')
+    if quer('faixa'):
+        for dia, pp in (('2026-11-27', '2,4'), ('2026-11-30', '1,7')):
+            ok('faixa de acerto histórica ±%s pp' % pp in visivel(roda(src, 'diario', dia, pela_soma(), refeito=dia)[3]), 'faixa: o diário refeito de %s usa o acerto do dia dele (±%s pp)' % (dia, pp))
+        ok('faixa de acerto histórica ±3,0 pp' in visivel(roda(src, 'diario', '2026-11-30', pela_soma())[3]), 'faixa: o diário automático segue com a de hoje')
+        ok(recusou(roda(src, 'diario', '2026-11-30', refeito='2026-11-30'), 'acerto da projeção'), 'faixa: sem o acerto por dia o refeito é RECUSADO')
+    if quer('manha'):
+        # o diário de cada manhã (e o refeito de OUTRO dia na mesma rodada) não leva a nota
+        for ref in ('', '2026-11-29'):
+            v = visivel(roda(src, 'diario', '2026-11-30', pela_soma('2026-11-29 10:00', '2026-11-30 10:00'), refeito=ref)[3])
+            ok(v and 'soma das referências' not in v and 'Provisório' not in v and 'restrição *' not in v, 'manhã: o diário automático não muda (refeito=%r)' % ref)
+    if quer('rec_diario'):
+        e, ind, er, _, env, te, ch = recupera(rod, '2026-11-30')
+        ok(e is None and ind['2026-11-30'] == {'pasta': 'boletim/diario/2026-11-30', 'ons': True, 'gerado': '2026-12-06T19:00'} and not er and ch == [('diario', '2026-11-30')],
+           'recupera: o diário que já saiu é refeito e entra no índice')
+        ok(not env, 'recupera: nada vai para enviados/')
+        ok(recupera(rod, '')[0] is None and not recupera(rod, '')[6], 'recupera: sem pedido, nada roda')
+        for nome, a, k in (('data torta', '30/11/2026', {}), ('data sem zero', '20261130', {}), ('dia que não saiu', '2026-12-06', {'ons': ('2026-12-06',)}),
+                           ('sem o ONS', '2026-11-30', {'ons': ()}), ('sem executivo', '2026-11-30', {'exe': False}), ('ONS ilegível', '2026-11-30', {'ruins': ('x',)}),
+                           ('pesado falhou', '2026-11-30', {'env': {'PESADO_OK': 'failure'}}), ('ensaio da imagem falhou', '2026-11-30', {'env': {'ENSAIO_IMG_OK': 'failure'}})):
+            e, ind, er, _, _, _, ch = recupera(rod, a, **k)
+            ok(e and ind == {'2026-11-30': {'gerado': 'antes'}} and len(er) == 1 and not ch, 'recupera: %s tem de ser recusado sem gerar' % nome)
+        for nome, k in (('inglês com português', {'sobra': ('mês',)}), ('tela recusada', {'tela': 'x'}), ('gerador recusou', {'boom': 'RECUSADO: y'})):
+            e, ind, er, existe, env, te, _ = recupera(rod, '2026-11-30', **k)
+            ok(e and ind == {'2026-11-30': {'gerado': 'antes'}} and len(er) == 1 and not existe and not env and not te,
+               'recupera: %s: o que está no ar fica como estava (pasta apagada, índice igual)' % nome)
+        i = rod.find("erro_recupera_d = recupera_diario(os.environ.get('BOLETIM_RECUPERA_DIARIO', '')")
+        ok(0 < i < rod.find("grava('indice.json'") and 'if erro_recupera_d:' in rod and 'or rec or rec_d else' in rod, 'recupera: ligado na rodada, no --precisa e na saída vermelha')
+        y = io.open(os.path.join(AQUI, '..', '..', '.github', 'workflows', 'boletim.yml'), encoding='utf-8').read()
+        ok(y.count('BOLETIM_RECUPERA_DIARIO: ${{ inputs.recupera_diario }}') == 2 and '      recupera_diario:\n' in y, 'recupera: o workflow passa o pedido ao Decide e à Rodada')
     if quer('ingles'):
         T = {'__name__': 'traduz_x'}
         exec(compile(tr, 'traduz_x', 'exec'), T)
@@ -274,10 +352,22 @@ PLANTIOS = [
     ('rodada aceita sem carimbo', 'rodada', "        return at or 'sem carimbo'\n", '        return None\n', ('rc_rodada',)),
     ('Desempenho não espera a rodada completa', 'rodada', 'rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])', 'rc = None', ('rc_rodada',)),
     # boletim-mensal-ressalva-ons (06/12/2026)
-    ('mensal sem a nota', 'gerador', "</div>{nota_soma}\n", "</div>\n", ('soma',)),
-    ('mensal sem o provisório', 'gerador', "%.{prov_soma}'", "%.'", ('soma',)),
+    ('mensal sem a nota', 'gerador', "</div>{nota_soma}\n<div", "</div>\n<div", ('soma',)),
+    # boletim-recupera-diario (06/12/2026)
+    ('diário refeito sem a nota', 'gerador', "</div>{nota_soma}\n{painel", "</div>\n{painel", ('refeito',)),
+    ('diário refeito com a faixa de hoje', 'gerador', "    erro = next((a for a in _AC if a['dia'] == D), _AC[-1])['erro_abs_pp']\n", '', ('faixa',)),
+    ('a nota vai a todo diário', 'gerador', "if MODO == 'mensal' or _REFEITO else []", 'if True else []', ('manha',)),
+    ('a nota vai ao diário de outro dia', 'gerador', "os.environ.get('BOLETIM_RECUPERA_DIARIO', '').strip() == DIA", "bool(os.environ.get('BOLETIM_RECUPERA_DIARIO', '').strip())", ('manha',)),
+    ('recupera dia que não saiu', 'rodada', "if rec not in (indice.get('diario') or {}):", 'if False:', ('rec_diario',)),
+    ('recupera sem o ONS', 'rodada', '        if rec not in ons:\n', '        if False:\n', ('rec_diario',)),
+    ('recupera e manda para enviados', 'rodada', "        ENVIADOS.pop('diario-' + rec, None)", '        pass', ('rec_diario',)),
+    ('recupera falho deixa a pasta', 'rodada', '            shutil.rmtree(pasta, ignore_errors=True)\n', '            pass\n', ('rec_diario',)),
+    ('recupera aceita a tela recusada', 'rodada', "if 'diario-' + rec in TELA_ERROS:", 'if False:', ('rec_diario',)),
+    ('mensal sem o provisório', 'gerador', "nf(b_m[\"ne\"],1)}%.{prov_soma}'", "nf(b_m[\"ne\"],1)}%.'", ('soma',)),
+    ('cartão do dia refeito sem asterisco', 'gerador', 'h de limitação{ast_dia}', 'h de limitação', ('refeito',)),
+    ('diário refeito sem o provisório', 'gerador', "nf(b_d[\"ne\"],1)}%.{prov_soma}'", "nf(b_d[\"ne\"],1)}%.'", ('refeito',)),
     ('cartão do corte sem asterisco', 'gerador', "'do potencial apurado pelo ONS' + ast)", "'do potencial apurado pelo ONS')", ('soma',)),
-    ('nota com a lista inteira, não a do mês', 'gerador', " if str(x.get('ts'))[:7] == MES})", '})', ('soma', 'soma_nada')),
+    ('nota com a lista inteira, não a do mês', 'gerador', " if str(x.get('ts'))[:10] in dias_mes})", '})', ('soma', 'soma_nada')),
     ('nota sem juntar os dias seguidos', 'gerador', '== dt.timedelta(days=1): _trechos', '== dt.timedelta(days=0): _trechos', ('soma',)),
     ('tradutor sem a nota', 'traduz', " 'Provisório até o ONS republicar a referência de': 'Provisional until the ONS republishes the reference for',", '', ('soma',)),
     ('tradutor sem o potencial', 'traduz', " 'do potencial apurado pelo ONS': 'of the potential assessed by the ONS',", '', ('ingles',)),
@@ -299,7 +389,7 @@ def main():
         f = casos(**{'gerador': dict(src=alvo), 'rodada': dict(rod=alvo), 'traduz': dict(tr=alvo), 'desemp': dict(ds=alvo)}[onde], so=so)
         print('plantio "%s": %s' % (nome, 'reprovou (certo)' if f else 'PASSOU (errado)'))
         ruim |= not f
-    print('REPROVADO' if ruim else 'APROVADO (20 casos, %d plantios reprovam)' % len(PLANTIOS))
+    print('REPROVADO' if ruim else 'APROVADO (24 casos, %d plantios reprovam)' % len(PLANTIOS))
     sys.exit(1 if ruim else 0)
 
 

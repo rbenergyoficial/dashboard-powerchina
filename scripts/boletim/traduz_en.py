@@ -65,7 +65,7 @@ F = {
  'acima da meta diária': 'above the daily target', 'abaixo de': 'below', 'acima da meta': 'above target', 'abaixo da meta': 'below target', 'da meta': 'of target',
  'Complexo fechou com': 'The complex closed with', 'PPA fechou com': 'PPA closed with', 'ONS limitou a usina por': 'The ONS limited the complex for',
  # boletim-mensal-ressalva-ons (06/12/2026)
- 'Nos dias': 'On', 'meias horas': 'half-hours', 'meia hora': 'half-hour',
+ 'Nos dias': 'On', 'No dia': 'On', 'meias horas': 'half-hours', 'meia hora': 'half-hour',
  'a referência do conjunto é a soma das referências das usinas publicadas pelo ONS, até o ONS republicar a do conjunto.':
  'the reference of the complex is the sum of the plant references published by the ONS, until the ONS republishes the one for the complex.',
  'O impedido e o corte do mês podem mudar.': 'The curtailed energy and the curtailment of the month may change.',

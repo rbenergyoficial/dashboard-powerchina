@@ -252,6 +252,54 @@ def recupera_mensal(rec, agora, executivo, ons, ons_ruins, indice, render, erros
     return None
 
 
+def recupera_diario(rec, agora, executivo, ons, ons_ruins, indice, render, erros):
+    """boletim-recupera-diario (humano, 06/12/2026: "corrija o diário de 30/11 na página"): o diário de 30/11 saiu em 01/12 17:37 com o próprio dia
+    ainda parcial (98,5% da meta do mês em vez de 103,0%). O diário que JÁ SAIU, pedido à mão no workflow_dispatch (recupera_diario=AAAA-MM-DD):
+    gera de novo com o dia fechado e o ONS publicado e troca o guardado em boletim/diario/AAAA-MM-DD/. NÃO vai à fila do grupo, não mexe em
+    `feitos` nem em enviados/. Recusa dia que ainda não está no índice (esse é da rodada automática). Se falha, a pasta da rodada é apagada: o
+    que está no ar fica como estava. Devolve o erro (texto) ou None."""
+    rec = (rec or '').strip()
+    if not rec:
+        return None
+    pasta = None
+    try:
+        try:
+            certo = dt.date.fromisoformat(rec).isoformat() == rec
+        except ValueError:
+            certo = False
+        if not certo:
+            raise RuntimeError('recupera_diario tem de ser AAAA-MM-DD (recebido %r)' % rec)
+        if rec not in (indice.get('diario') or {}):
+            raise RuntimeError('o diário de %s ainda não saiu: é da rodada automática' % rec)
+        if executivo is None or os.environ.get('PESADO_OK') not in (None, '', 'success', 'skipped'):
+            raise RuntimeError('as entradas pesadas não foram baixadas (passo: %s)' % os.environ.get('PESADO_OK'))
+        if os.environ.get('ENSAIO_IMG_OK') not in (None, '', 'success', 'skipped'):
+            raise RuntimeError('o ensaio da imagem do diário reprovou (passo: %s)' % os.environ.get('ENSAIO_IMG_OK'))
+        if ons_ruins:
+            raise RuntimeError('arquivo do ONS ilegível: ' + ', '.join(sorted(ons_ruins)))
+        if rec not in ons:
+            raise RuntimeError('sem o ONS de %s (a rodada só desce o mês corrente e o anterior)' % rec)
+        pasta = os.path.join(SAI, 'diario', rec)
+        _, _, sobra, rel = gera('diario', rec, render)
+        if sobra:
+            raise RuntimeError('inglês com português: ' + ', '.join(sorted(sobra)))
+        if 'diario-' + rec in TELA_ERROS:
+            raise RuntimeError('tela executiva: ' + TELA_ERROS['diario-' + rec])
+    except (Exception, SystemExit) as e:   # noqa: BLE001  (o RECUSADO do gera também)
+        msg = (str(e) or type(e).__name__)[:300]
+        if pasta:
+            shutil.rmtree(pasta, ignore_errors=True)
+        erros.append({'id': 'diario-recuperado-' + rec, 'quando': agora.isoformat(timespec='minutes'), 'motivo': 'diário recuperado: ' + msg})
+        print('::error::diário recuperado de %s não gerado: %s' % (rec, msg))
+        return msg
+    finally:
+        ENVIADOS.pop('diario-' + rec, None)   # não vai ao grupo: nada para enviados/
+        TELA_ERROS.pop('diario-' + rec, None)
+    indice['diario'][rec] = {'pasta': rel, 'ons': True, 'gerado': agora.isoformat(timespec='minutes')}
+    print('diário recuperado:', rec, '->', rel, '(no índice; não vai ao grupo)')
+    return None
+
+
 def main():
     agora = agora_brt()
     render = '--sem-render' not in sys.argv
@@ -269,9 +317,10 @@ def main():
         tc = F.tarefa_curva(agora, estado)   # a folha das 17:30 (boletim-1730): entradas próprias, as da tarde
         td = DR.tarefas(agora, estado)   # desempenho-envio: o diário e o mensal do SIGO · Desempenho leem o executivo (entradas pesadas)
         rec = os.environ.get('BOLETIM_RECUPERA_MENSAL', '').strip()   # boletim-recupera-mensal: o mensal pedido à mão também precisa do pesado
+        rec_d = os.environ.get('BOLETIM_RECUPERA_DIARIO', '').strip()   # boletim-recupera-diario: idem
         print('tarefas:', ', '.join(f'{m}:{d}' for m, d in ts + tc + td) or 'nenhuma', '· curvas da página:', 'refazer' if cv else 'em dia',
-              ('· mensal recuperado à mão: ' + rec) if rec else '')
-        saida_gh(pesado='true' if ts or cv or td or rec else 'false', tarde='true' if tc else 'false', agora=agora.isoformat(timespec='minutes'))
+              ('· mensal recuperado à mão: ' + rec) if rec else '', ('· diário recuperado à mão: ' + rec_d) if rec_d else '')
+        saida_gh(pesado='true' if ts or cv or td or rec or rec_d else 'false', tarde='true' if tc else 'false', agora=agora.isoformat(timespec='minutes'))
         return
     fila = le('boletim/fila.json', {'itens': []})
     indice = le('boletim/indice.json', {'diario': {}, 'mensal': {}})
@@ -373,6 +422,7 @@ def main():
             erros.append({'id': 'tela-' + iid, 'quando': agora.isoformat(timespec='minutes'), 'motivo': 'tela executiva não anexada: ' + erro_tela})
             print('::error::%s de %s foi sem o HTML da tela executiva: %s' % (modo, dia, erro_tela))
     erro_recupera = recupera_mensal(os.environ.get('BOLETIM_RECUPERA_MENSAL', ''), agora, executivo, ons, ons_ruins, indice, render, erros)
+    erro_recupera_d = recupera_diario(os.environ.get('BOLETIM_RECUPERA_DIARIO', ''), agora, executivo, ons, ons_ruins, indice, render, erros)
     erro_tarde = None
     for _, dia in F.tarefa_curva(agora, dict(estado, feitos=feitos)):
         # a folha das 17:30 (boletim-1730): o dia corrente, uma vez. É ADICIONAL: falha aqui não barra o resto da rodada (o diário recuperado,
@@ -525,6 +575,8 @@ def main():
     if erro_tela:   # boletim-pdf-executivo: idem
         sys.exit(1)
     if erro_recupera:   # boletim-recupera-mensal: linha própria, pelo mesmo motivo
+        sys.exit(1)
+    if erro_recupera_d:   # boletim-recupera-diario: idem
         sys.exit(1)
 
 

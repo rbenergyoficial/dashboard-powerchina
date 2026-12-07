@@ -94,6 +94,11 @@ import calendar
 MES = DIA[:7]; NT = calendar.monthrange(d0.year, d0.month)[1]; D = d0.day
 man = {m['ufv']: m for m in EX['manchete_ufv'] if m['mes'] == MES}
 erro = EX['confianca_projecao']['erro_pp']
+_REFEITO = MODO == 'diario' and os.environ.get('BOLETIM_RECUPERA_DIARIO', '').strip() == DIA   # boletim-recupera-diario (06/12/2026)
+if _REFEITO:   # a confianca_projecao é a do dia de HOJE no mês corrente; o diário refeito usa a do dia dele, pela mesma regra do executivo (sem o dia, o último)
+    _AC = EX.get('acerto_projecao') or []
+    if not _AC: raise SystemExit('RECUSADO: sem o acerto da projeção por dia do mês para refazer o diário de %s' % DIA)
+    erro = next((a for a in _AC if a['dia'] == D), _AC[-1])['erro_abs_pp']
 def meta_mes(u):
     dias = [f'{MES}-{i:02d}' for i in range(1, D + 1)]
     s = [LIQ[(u, d)][0] for d in dias if (u, d) in LIQ and not LIQ[(u, d)][2]]
@@ -704,7 +709,7 @@ def card_limitado(dia, o):
         return kpi(CORTE, 'Limitação do ONS', '<span style=font-size:19px>apuração pendente</span>', '', 'sem registro das ordens recebidas')
     ld = limitado_dia(dia); ons = o.get('cortado_mwh')
     if ons and ons > 0:
-        return kpi(CORTE, 'Impedido pelo ONS no dia', nf(ons, 2), 'MWh', f'{nf(ld["h"],1)} h de limitação' + (f' · estimativa SIGO {nf(ld["est"],2)}' if ld['est'] else ''))
+        return kpi(CORTE, 'Impedido pelo ONS no dia', nf(ons, 2), 'MWh', f'{nf(ld["h"],1)} h de limitação{ast_dia}' + (f' · estimativa SIGO {nf(ld["est"],2)}' if ld['est'] else ''))
     if ld['h'] > 0 and ld['est'] is not None:
         sub = f'{nf(ld["h"],1)} h de limitação · limite {nf(ld["lmin"],0)}–{nf(ld["lmax"],0)} MW'
         return kpi(CORTE, 'Limitado pelo ONS no dia', '≈ ' + nf(ld['est'], 2), 'MWh estimados', sub)
@@ -734,6 +739,21 @@ ULT_ONS = max((d for d in dias_mes if d in ONS_DIAS), default=None)   # o últim
 SEM_MES_ONS = '<div class="mo-z">nenhum dia do mês apurado pelo ONS ainda</div>'   # o dia 1º lido no dia 2: nunca "—%"
 MES_NOME = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][d0.month - 1]
 
+# boletim-mensal-ressalva-ons (humano, 06/12/2026: "Sim, prepare"): nas meias horas em que a referência do conjunto entrou pela soma das usinas
+# (ref_conjunto_pela_soma), o mensal diz os dias e que o corte pode mudar. A lista encolhe sozinha quando o ONS republica.
+# boletim-recupera-diario (06/12/2026): o diário REFEITO à mão leva a mesma nota; o diário de cada manhã não muda.
+_ts = sorted({str(x['ts']) for x in EX.get('ref_conjunto_pela_soma') or [] if str(x.get('ts'))[:10] in dias_mes}) if MODO == 'mensal' or _REFEITO else []
+_trechos = []
+for _d in sorted({t[:10] for t in _ts}):
+    if _trechos and dt.date.fromisoformat(_d) - dt.date.fromisoformat(_trechos[-1][1]) == dt.timedelta(days=1): _trechos[-1][1] = _d
+    else: _trechos.append([_d, _d])
+_dias_soma = ', '.join(ddmm(a) if a == b else f'{ddmm(a)}–{ddmm(b)}' for a, b in _trechos)
+ast = ' *' if _ts else ''
+ast_dia = ' *' if any(t[:10] == DIA for t in _ts) else ''
+nota_soma = (f'<div class="leg" style="justify-content:flex-start">* {"No dia" if len({t[:10] for t in _ts}) == 1 else "Nos dias"} {_dias_soma} ({len(_ts)} {"meia hora" if len(_ts) == 1 else "meias horas"}), '
+             'a referência do conjunto é a soma das referências das usinas publicadas pelo ONS, até o ONS republicar a do conjunto. O impedido e o corte do mês podem mudar.</div>') if _ts else ''
+prov_soma = f' Provisório até o ONS republicar a referência de {_dias_soma}.' if _ts else ''
+
 if MODO == 'diario':
     liq, meta_d, _ = LIQ[('Complexo', DIA)]
     o = SD.get(DIA, {}); LD = limitado_dia(DIA); b_d = corte_bench([DIA]); p, pc = pr_dias(US, [DIA]); dsp = disp_dias(US, [DIA]); ir = IRD.get(DIA, {})
@@ -755,7 +775,7 @@ if MODO == 'diario':
         if IQD and IQD.get('coletor') == 'parado':   # sem a ressalva, "nenhuma ordem" com o coletor parado seria um "sem limitação" por falta de coleta
             f[-1] = f[-1][:2] + (f[-1][2] + ' Aviso: o coletor das ordens está parado; podem faltar ordens.',)
     elif (o.get('cortado_mwh') or 0) > 0:
-        f.append(('◆', CORTE, f'ONS impediu <b>{nf(o["cortado_mwh"],2)} MWh</b> ({nf(b_d["nosso"],1)}%); Abaiara {nf(b_d["abaiara"],1)}% e Nordeste {nf(b_d["ne"],1)}%.'))
+        f.append(('◆', CORTE, f'ONS impediu <b>{nf(o["cortado_mwh"],2)} MWh</b> ({nf(b_d["nosso"],1)}%); Abaiara {nf(b_d["abaiara"],1)}% e Nordeste {nf(b_d["ne"],1)}%.{prov_soma}'))
     elif LD['h'] > 0 and LD['est']:
         f.append(('◆', CORTE, f'ONS limitou a usina por <b>{nf(LD["h"],1)} h</b> (limite entre {nf(LD["lmin"],1)} e {nf(LD["lmax"],1)} MW); estimativa de <b>{nf(LD["est"],2)} MWh</b> não gerados.'))
     else:
@@ -772,10 +792,10 @@ if MODO == 'diario':
  {kpi(COR['Complexo'],'PR do dia',nf(p,1),'%',f'no mês {nf(pm,1)}% · sem o corte {nf(pcm,1)}%')}
  {kpi(OK,'Disponibilidade do dia',nf(dsp,2),'%',f'no mês {nf(dsm,2)}%')}
  {card_limitado(DIA, o)}
- {kpi(CORTE,'Impedido no mês',nf(imp_mes,2),'MWh',f'{nf(hr_mes,1)} h de restrição' + (f' · {ddmm(DIA)} pendente' if ONS_EST == 'pendente' else ''))}
+ {kpi(CORTE,'Impedido no mês',nf(imp_mes,2),'MWh',f'{nf(hr_mes,1)} h de restrição' + (f' · {ddmm(DIA)} pendente' if ONS_EST == 'pendente' else '') + ast)}
  {kpi(COR['Complexo'],'Acumulado do mês',nf(cx['tot'],2),'MWh',f'PPA {nf(pp["tot"],2)} MWh')}
  {card_p50(dias_mes, cx['tot'], imp_mes)}
-</div>
+</div>{nota_soma}
 {painel_curva_dia(DIA)}
 <div class="pn"><div class="pt"><h2>Dia a dia de {MES_NOME} · Complexo</h2></div>{barras_ger_irr(dias_mes)}<div class="leg lg-g">{LEG}</div></div>
 {painel_mes_ufv(dias_mes, f'Dia a dia de {MES_NOME} por usina')}
@@ -803,18 +823,6 @@ else:
     if not _cm or not _cm.get('potencial_mwh') or _cm.get('cortado_mwh') is None:
         raise SystemExit('RECUSADO: sem o potencial do ONS de %s para o corte do mês' % MES)
     corte_mes = _cm['cortado_mwh'] / _cm['potencial_mwh'] * 100
-    # boletim-mensal-ressalva-ons (humano, 06/12/2026: "Sim, prepare"): nas meias horas em que a referência do conjunto entrou pela soma das
-    # usinas (ref_conjunto_pela_soma), o mensal diz os dias e que o corte pode mudar. A lista encolhe sozinha quando o ONS republica.
-    _ts = sorted({str(x['ts']) for x in EX.get('ref_conjunto_pela_soma') or [] if str(x.get('ts'))[:7] == MES})
-    _trechos = []
-    for _d in sorted({t[:10] for t in _ts}):
-        if _trechos and dt.date.fromisoformat(_d) - dt.date.fromisoformat(_trechos[-1][1]) == dt.timedelta(days=1): _trechos[-1][1] = _d
-        else: _trechos.append([_d, _d])
-    _dias_soma = ', '.join(ddmm(a) if a == b else f'{ddmm(a)}–{ddmm(b)}' for a, b in _trechos)
-    ast = ' *' if _ts else ''
-    nota_soma = (f'<div class="leg" style="justify-content:flex-start">* Nos dias {_dias_soma} ({len(_ts)} {"meia hora" if len(_ts) == 1 else "meias horas"}), a referência do '
-                 'conjunto é a soma das referências das usinas publicadas pelo ONS, até o ONS republicar a do conjunto. O impedido e o corte do mês podem mudar.</div>') if _ts else ''
-    prov_soma = f' Provisório até o ONS republicar a referência de {_dias_soma}.' if _ts else ''
     hist = sorted([(r['liq_mwh'], r['dia']) for r in EX['serie_dia_ufv'] if r['ufv'] == 'Complexo' and r['liq_mwh'] and not r['parcial'] and r['dia'] <= DIA], reverse=True)
     rank = next(i for i, (_, d) in enumerate(hist) if d == melhor) + 1
     f = [('▲' if cx['tot'] >= cx['meta'] else '▼', OK if cx['tot'] >= cx['meta'] else RUIM,

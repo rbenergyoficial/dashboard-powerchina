@@ -28,6 +28,10 @@ on:
         description: 'mensal de um mês FECHADO pedido à mão (AAAA-MM): gera, guarda e entra no índice da página; não vai ao grupo do WeCom'
         type: string
         default: ''
+      recupera_diario:
+        description: 'diário que JÁ saiu, refeito com o dia fechado e o ONS publicado (AAAA-MM-DD): troca o guardado na página; não vai ao grupo do WeCom'
+        type: string
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -70,6 +74,7 @@ jobs:
           BOLETIM_DIR: ${{ runner.temp }}/bd
           SEMEIA: ${{ inputs.semeia }}
           BOLETIM_RECUPERA_MENSAL: ${{ inputs.recupera_mensal }}
+          BOLETIM_RECUPERA_DIARIO: ${{ inputs.recupera_diario }}
         run: |
           if [ "$SEMEIA" = "true" ]; then python3 scripts/boletim/rodada.py --precisa --semeia; else python3 scripts/boletim/rodada.py --precisa; fi
       # A imagem do diário (os estados do ONS, boletim-ons-pendente) é ensaiada aqui, quando as entradas pesadas descem. Reprovada, ela não
@@ -124,6 +129,7 @@ jobs:
           CHROME: google-chrome
           SEMEIA: ${{ inputs.semeia }}
           BOLETIM_RECUPERA_MENSAL: ${{ inputs.recupera_mensal }}
+          BOLETIM_RECUPERA_DIARIO: ${{ inputs.recupera_diario }}
           FEITOS: ${{ inputs.feitos }}
           PESADO_OK: ${{ steps.pesadas.outcome }}
           ENSAIO_IMG_OK: ${{ steps.ensaio_img.outcome }}
