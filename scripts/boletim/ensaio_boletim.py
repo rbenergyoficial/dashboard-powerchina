@@ -11,6 +11,7 @@ import sys
 import tempfile
 import types
 
+os.environ['BOLETIM_CARTAO'] = '0'   # wecom-informes-minimal: aqui se prova a rodada no formato de texto (o caminho de volta); o cartão tem o ensaio_cartao.py
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 FONTE = io.open(os.path.join(AQUI, 'fila.py'), encoding='utf-8').read()

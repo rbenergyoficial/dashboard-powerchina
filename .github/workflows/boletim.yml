@@ -94,6 +94,14 @@ jobs:
         if: ${{ !cancelled() && steps.decide.outputs.pesado == 'true' }}
         timeout-minutes: 6
         run: python3 scripts/boletim/ensaio_tela.py
+      # Os informes do grupo em cartão (wecom-informes-minimal). O ensaio não depende do render; reprovado, não barra nada (continue-on-error): a
+      # Rodada lê o ENSAIO_CARTAO_OK, manda tudo no formato anterior e sai vermelha no fim.
+      - name: Ensaio · cartão do grupo
+        id: ensaio_cartao
+        continue-on-error: true
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 scripts/boletim/ensaio_cartao.py
       - name: Entradas pesadas
         id: pesadas
         if: steps.decide.outputs.pesado == 'true'
@@ -134,6 +142,7 @@ jobs:
           PESADO_OK: ${{ steps.pesadas.outcome }}
           ENSAIO_IMG_OK: ${{ steps.ensaio_img.outcome }}
           ENSAIO_TELA_OK: ${{ steps.ensaio_tela.outcome }}
+          ENSAIO_CARTAO_OK: ${{ steps.ensaio_cartao.outcome }}
           TARDE_OK: ${{ steps.tarde.outcome }}
         run: |
           python3 scripts/boletim/prepara.py scripts/boletim/boletim_aprovado.py scripts/boletim/boletim_ci.py

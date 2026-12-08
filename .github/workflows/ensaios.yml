@@ -274,6 +274,7 @@ jobs:
           python3 scripts/boletim/ensaio_boletim.py
           python3 scripts/boletim/ensaio_tela.py   # boletim-pdf-executivo: a tela executiva anexa ao diario
           python3 scripts/boletim/ensaio_boletim_mensal.py   # boletim-mensal-dia-parcial: o mes so fecha com todos os dias
+          python3 scripts/boletim/ensaio_cartao.py   # wecom-informes-minimal: os informes do grupo em cartao
           node scripts/ensaio-boletim-blobs.js
 
       # O cronograma da manutencao ao WeCom (lote cronograma-wecom, 28/11/2026): o transporte dos blobs (o recorte e o retrato que descem,

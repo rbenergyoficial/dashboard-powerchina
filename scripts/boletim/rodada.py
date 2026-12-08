@@ -24,6 +24,7 @@ sys.path.insert(0, AQUI)
 import fila as F  # noqa: E402
 import curvas as C  # noqa: E402
 import desempenho_rodada as DR  # noqa: E402  (SIGO · Desempenho na mesma fila, lote desempenho-envio)
+import cartao as CT  # noqa: E402  (os informes do grupo em cartão, lote wecom-informes-minimal)
 
 DIR = os.environ.get('BOLETIM_DIR') or os.getcwd()
 SAI = os.path.join(DIR, 'saida', 'boletim')
@@ -73,6 +74,57 @@ def traduz_pasta(pasta, arg):
 # RW-302 (boletim-1730): enviados/<dia>/PT|EN/ guarda o que FOI AO GRUPO. O gera só REGISTRA a cópia (origem, destino) pelo id do item; a
 # cópia acontece depois que o item entra em novos (copia_enviados). Item que falha depois do render, ou barrado, não deixa nada em enviados/.
 ENVIADOS = {}
+CARTOES = {}   # wecom-informes-minimal: id do item -> o resumo de que sai o cartão dele (cartao.py)
+
+
+def informe_animado(iid, r, D):
+    """o HTML animado do diário ou da folha das 17:30 (informe.py), gravado na pasta da edição; devolve o caminho de blob"""
+    import informe as IF
+    dia = r['dia']
+    if iid.startswith('diario-'):
+        t = json.load(open(os.path.join(SAI, 'diario', dia, 'tela.json'), encoding='utf-8'))
+        try:
+            w2 = le('way2_recent.json')
+        except Exception as e:   # noqa: BLE001  (sem a medição de 5 min, a curva de 30 min do boletim)
+            print('::warning::medição de 5 min ilegível, o informe sai com a de 30 min: ' + str(e)[:200])
+            w2 = None
+        p = IF.grava(IF.dado_diario(r, t, w2, D), os.path.join(SAI, 'diario', dia, f'Mauriti_{dia}.html'))
+    else:
+        import curva1730 as CV
+        c = CV.calcula(le('way2_recent.json'), le('gestao__restricao_iqony.json'), dia, r['ate'])
+        if (c['energia_mwh'], c['n_ordens']) != (r['energia_mwh'], r['n_ordens']):
+            raise RuntimeError('a curva animada não é a da folha')
+        p = IF.grava(IF.dado_curva(c), os.path.join(SAI, 'curva', dia, f'Mauriti_{dia}_17h30.html'))
+    return os.path.relpath(p, os.path.dirname(SAI)).replace('\\', '/')
+
+
+def em_cartao(novos, agora, erros):
+    """wecom-informes-minimal: os itens novos em cartão, com o registro do Desempenho dentro do boletim do mesmo período. Devolve (itens, erro). A
+    falha (ou o ensaio do cartão reprovado no workflow) deixa o item como era; enviados/ acompanha o que de fato vai ao grupo."""
+    if not CT.ligado() or not novos:
+        return novos, None
+    if os.environ.get('ENSAIO_CARTAO_OK') not in (None, '', 'success', 'skipped'):
+        falhas, trocados = {'cartao': 'o ensaio do cartão reprovou (passo: %s)' % os.environ.get('ENSAIO_CARTAO_OK')}, {}
+    else:
+        try:
+            novos, falhas, trocados = CT.aplica(novos, CARTOES, informe_animado)
+        except (Exception, SystemExit) as e:   # noqa: BLE001  (nunca derruba a rodada: os itens vão como eram)
+            falhas, trocados = {'cartao': (str(e) or type(e).__name__)[:300]}, {}
+    for iid, arqs in trocados.items():
+        if iid not in ENVIADOS:
+            continue
+        ext = {os.path.splitext(a)[1] for a in arqs if not os.path.basename(a).startswith('Mauriti_2')}   # o par PT do que foi também fica
+        par = [(o, d) for o, d in ENVIADOS[iid] if os.path.splitext(o)[1] in ext]
+        for a in arqs:
+            if os.path.basename(a).startswith('Mauriti_2'):   # o informe animado (um arquivo, as duas línguas)
+                par.append((os.path.join(os.path.dirname(SAI), a), os.path.join(SAI, 'enviados', agora.date().isoformat(), 'EN', os.path.basename(a))))
+        ENVIADOS[iid] = par
+    erro = None
+    for iid, m in falhas.items():
+        erro = m
+        erros.append({'id': ('cartao-' + iid).replace('cartao-cartao', 'cartao'), 'quando': agora.isoformat(timespec='minutes'), 'motivo': 'cartão do grupo: ' + m})
+        print('::error::%s foi ao grupo no formato anterior (cartão): %s' % (iid, m))
+    return novos, erro
 
 
 def a_enviar(iid, origem, destino):
@@ -376,6 +428,7 @@ def main():
                       + (f'{F.HORA_LIMITE_ESPERA}:00)' if modo == 'diario' else f'o dia {F.TETO_MENSAL_DIA})'))
                 continue
             resumo, guardado, sobra, pasta = gera('mensal' if modo == 'mensal' else 'diario', dia, render)
+            CARTOES[iid] = resumo   # wecom-informes-minimal
             feitos_i, novos_i, erros_i = list(F.marca(modo, dia, sobra, ons)), [], []
             if sobra:
                 # inglês com português não vai ao grupo e NÃO vira feito: a rodada seguinte tenta de novo e segue vermelha até corrigir
@@ -399,6 +452,7 @@ def main():
                         arqs_f, imgs_f = [rel(mp4)], [rel(png)]
                     novos_i.append({'id': 'fato-' + fato['id'], 'tipo': 'fato', 'dia': dia, 'texto': fato['texto'], 'imagens': imgs_f, 'arquivos': arqs_f})
                     feitos_i.append('fato:' + fato['id'])
+                    CARTOES['fato-' + fato['id']] = fato   # wecom-informes-minimal
             for n_ in novos_i:   # RW-401: as guardas de texto do item (e dos fatos dele) aqui dentro: a recusa é erro DESTE item
                 F.valida_item(n_)
         except (Exception, SystemExit) as e:   # noqa: BLE001  (o RECUSADO do gera também)
@@ -437,6 +491,7 @@ def main():
             if w2r is None or iq is None:   # nunca uma folha sem o limite
                 raise RuntimeError('faltam as entradas da tarde (%s)' % ', '.join(n for n, x in (('medição de 5 min', w2r), ('ordens da Iqony', iq)) if x is None))
             resumo, guardado, sobra, pasta = gera_curva(dia, w2r, iq, agora, render)
+            CARTOES[iid] = dict(resumo, ate=resumo.get('ate') or agora.strftime('%H:%M'))   # wecom-informes-minimal
             feitos_i, novos_i, erros_i = [], [], []
             if sobra:
                 erros_i.append({'id': iid, 'quando': agora.isoformat(timespec='minutes'), 'motivo': 'inglês com português: ' + ', '.join(sobra)})
@@ -473,6 +528,12 @@ def main():
         print('desempenho: semeado em', estado['desempenho_desde'])
     for modo, ref in DR.tarefas(agora, dict(estado, feitos=feitos)):
         iid = f'{modo}-{ref}'
+        if CT.ligado():   # wecom-informes-minimal: o registro vai DENTRO do boletim do mesmo período; espera por ele, sem erro, até o teto
+            par = 'diario:' + ref if modo == 'desempenho-diario' else 'mensal:' + DR.DE.dias_do_mes(ref)[-1]
+            espera = agora.hour < F.HORA_LIMITE_ESPERA if modo == 'desempenho-diario' else agora.day < DR.TETO_MENSAL_DIA
+            if par not in feitos and espera:
+                print(f'desempenho: {iid} espera o boletim do mesmo período para ir na mesma mensagem')
+                continue
         if modo == 'desempenho-mensal' and agora.day < DR.TETO_MENSAL_DIA:
             med, sem = mes_aberto(executivo, ons, DR.DE.dias_do_mes(ref)[-1])
             rc = sem_rodada_completa(executivo, DR.DE.dias_do_mes(ref)[-1])   # boletim-rodada-completa
@@ -494,6 +555,11 @@ def main():
             continue
         novos.append(item)
         feitos.append(f'{modo}:{ref}')
+        if CT.ligado():
+            try:
+                CARTOES[iid] = CT.resumo_desempenho(SAI, modo, ref)
+            except Exception as e:   # noqa: BLE001  (sem o resumo, o cartao.py deixa os itens como eram e diz por quê)
+                print('::warning::resumo do %s não lido: %s' % (iid, str(e)[:200]))
     erro_img = None
     # RW-010 (boletim-ons-pendente): o ensaio da imagem do diário reprovou. Diário e mensal já não saíram (o try de cada item); a rodada sai
     # vermelha no fim mesmo sem item, para a passada que só refaz as curvas não ficar verde
@@ -546,6 +612,7 @@ def main():
     except Exception:   # noqa: BLE001  (executivo fora da forma: fica o último total conhecido)
         total = estado.get('ultimo_total_gwh')
     # a ordem de subida (boletim-blobs.js) é edições → fila → índice → estado; aqui só se grava
+    novos, erro_cartao = em_cartao(novos, agora, erros)   # wecom-informes-minimal
     fl = F.junta_fila(fila, novos, agora)
     grava('fila.json', fl)
     # RW-401 (b) e RW-402: enviados/ é o que foi ao grupo. A cópia só depois da fila gravada e só para os ids que estão nela; a cópia que
@@ -577,6 +644,8 @@ def main():
     if erro_recupera:   # boletim-recupera-mensal: linha própria, pelo mesmo motivo
         sys.exit(1)
     if erro_recupera_d:   # boletim-recupera-diario: idem
+        sys.exit(1)
+    if erro_cartao:   # wecom-informes-minimal: idem
         sys.exit(1)
 
 

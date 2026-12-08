@@ -19,6 +19,7 @@ const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const LEVE = { exige: ['acervo/catalogo.json'], opcional: ['boletim/estado.json', 'boletim/fila.json', 'boletim/indice.json', 'boletim/curvas.json'] };
 const PESADO = { exige: ['executivo.json', 'pr_ufv.json', 'sg_disp_dia.json', 'irr_ufv.json', 'benchmark_ne.json', 'way2_30min.json',
   'irr_plano_30min.json'], opcional: ['estacao_dia.json', 'way2_saude.json', 'sager_disp_30min.json'] };   // os opcionais: o SIGO · Desempenho (desempenho-envio)   // o logotipo do cabeçalho vem do repositório (scripts/boletim/logo_intrepid_800.png)
+const EXTRA_PESADO = ['way2_recent.json'];   // wecom-informes-minimal
 const TARDE = { exige: ['way2_recent.json'], opcional: [] };
 // as ordens da Iqony (a fonte do degrau do RDO, decisão do humano de 07/11): outra conta, gravadas sem gzip pelo Gestão
 const GESTAO = { conta: process.env.GESTAO_CONTA_URL || 'https://siddgestaodocs.blob.core.windows.net', conteiner: 'indicadores',
@@ -96,6 +97,16 @@ async function baixa(pasta, grupo, agora) {
   // o diário (boletim-ons-pendente): as ordens são OPCIONAIS; sem elas o dia que o ONS não publicou sai "sem o registro das ordens",
   // nunca "sem limitação", e o diário não para
   if (grupo === 'pesado') {
+    // wecom-informes-minimal: a medição de 5 min, só para a curva do informe animado do diário. Falhou, por qualquer motivo: aviso, e o informe sai
+    // com a curva de 30 min do boletim
+    for (const nome of EXTRA_PESADO) {
+      try {
+        const puro = descomprime(await c.getBlobClient(nome).downloadToBuffer());
+        JSON.parse(puro.toString('utf8').replace(/^\uFEFF/, ''));
+        fs.writeFileSync(path.join(pasta, nome), puro);
+        console.log('baixado', nome, puro.length, 'bytes');
+      } catch (e) { console.log('::warning::' + nome + ' não baixado (o informe animado sai com a curva de 30 min): ' + String(e.code || e.message).slice(0, 120)); }
+    }
     try { await baixaIqony(pasta); }
     catch (e) {
       // RW-002: só o blob ausente (404 BlobNotFound) e o arquivo ilegível ou fora da forma são "sem o registro" de verdade. 403, token, rede e
