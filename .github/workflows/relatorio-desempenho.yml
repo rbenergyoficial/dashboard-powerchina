@@ -1,0 +1,52 @@
+name: Relatorio de Desempenho -> relatorio_desempenho.json (mes em curso)
+# O dado da pagina Relatorio de Desempenho do portal. Mes com documento emitido vem da base congelada; o mes em curso, das entradas do
+# dia, ate o ultimo dia completo na medicao e na apuracao do operador. Falhou um fechamento: nao publica, vale o produto anterior.
+
+on:
+  schedule:
+    - cron: '51 10,16,22 * * *'   # 07:51, 13:51 e 19:51 de Brasilia: depois do executivo da hora (min 13); a apuracao do operador chega ao longo do dia
+  workflow_dispatch:
+
+concurrency:   # grava relatorio_desempenho.json: duas rodadas (relogio + agendador do GitHub) nao gravam juntas
+  group: gen-relatorio-desempenho-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gerar:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 10
+    steps:
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: '22'
+      - name: Pacotes
+        run: npm i @azure/storage-blob@12
+      - name: Ensaio · relatorio de desempenho (regra e transporte, sem rede)
+        run: |
+          python3 scripts/relatorio-desempenho/ensaio.py
+          node scripts/ensaio-relatorio-desempenho-blobs.js
+      - name: Entradas
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/relatorio-desempenho-blobs.js baixa "$RUNNER_TEMP/rd"
+      - name: Gerar relatorio_desempenho.json
+        run: python3 scripts/relatorio-desempenho/gera.py "$RUNNER_TEMP/rd"
+      - name: Publicar
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/relatorio-desempenho-blobs.js sobe "$RUNNER_TEMP/rd"
