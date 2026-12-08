@@ -177,7 +177,7 @@ def gera(le, agora=None):
         for j, k in enumerate(ds): perto(sum(g[u][j] for u in U), g['Complexo'][j], 0.3, 'dia: usinas x Complexo', k)
         DIA[m] = dict(g=g, i=im)
     vivo = dict(mes=VIVOS[-1] if VIVOS else None, ate=ATE, dias=len(DV[VIVOS[-1]]) if VIVOS else 0, ons_ate=ONS, med_ate=med, atraso=atraso, atualizado=ex['atualizado'])
-    return dict(ult=ULT, retrato=B['retrato'], vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
+    return dict(ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
 
 
 def leitor(pasta):

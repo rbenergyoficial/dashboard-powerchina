@@ -86,6 +86,10 @@ def casos(g):
     # defeitos plantados no dado: tem de recusar
     def muda(f):
         W = copy.deepcopy(A); f(W); return W
+    RT = {'2026-11': dict(ons=dict(disp_dia=[1.0, 2.5, None], faixas=[['a', 3]]), docs=[dict(cod='RD-0210', rev='00')], texto='como emitido')}
+    def comR(W): W['relatorio_desempenho_base.json']['retr'] = copy.deepcopy(RT)
+    caso('retrato do documento emitido passa da base ao produto sem recalculo', lambda: (lambda D: D['retr'] == RT and c(D, '2026-11')['entregue'] == 9000)(roda(muda(comR), '2026-12-07')))
+    caso('base sem retrato: o produto leva o retrato vazio, nada quebra', lambda: roda(A, '2026-12-07')['retr'] == {})
     def maisM1(W): [x.update(liq_mwh=90.0) for x in W['executivo.json']['serie_dia_ufv'] if x['ufv'] == 'M1' and x['dia'] == '2026-12-03']
     caso('recusa usina que nao soma o Complexo', lambda: recusa(muda(maisM1), '2026-12-07', 'nao fecha'))
     caso('recusa possivel dos dias diferente da publicada', lambda: recusa(muda(lambda W: [x.update(potencial_mwh=99999.0) for x in W['executivo.json']['serie_ufv'] if x['mes'] == '2026-12']), '2026-12-07', 'possivel'))
@@ -103,7 +107,8 @@ PLANTIOS = [('conta o dia de hoje', 'while d.isoformat() < HOJE:', 'while d.isof
             ('meta do mes cheio', "meta=round(s['meta_mwh'] * fr, 2)", "meta=round(s['meta_mwh'], 2)"), ('P50 do mes cheio', "B['p50_mes'][str(int(m[5:]))] * fr", "B['p50_mes'][str(int(m[5:]))]"),
             ('mes virado fecha sem documento', "PER = [(m, 'm', [m], m in DV) for m in MESES]", "PER = [(m, 'm', [m], m == UM) for m in MESES]"), ('aceita dia do operador pela metade', "if ca[11:16] != '23:30' and ONS:", 'if False:'),
             ('nao confere o emitido', "if i not in P or P[i]['v'] != esp:", 'if False:'), ('sem guarda de idade', 'agora - at > dt.timedelta(hours=30)', 'False'), ('possivel = entregue + impedida', "poss=round(sum(co[(u, k)]['potencial_mwh']", "poss=round(sum(sd[(u, k)] + co[(u, k)]['cortado_mwh'] + 1"),
-            ('troca sem corte de data', "            if vale(k): tr[", "            if k: tr["), ('fechamento frouxo', 'not abs(a - b) <= tol', 'False')]
+            ('troca sem corte de data', "            if vale(k): tr[", "            if k: tr["), ('fechamento frouxo', 'not abs(a - b) <= tol', 'False'),
+            ('retrato do emitido fica na base', "retr=B.get('retr', {}), ", "retr={}, ")]
 
 if __name__ == '__main__':
     R = casos(carrega(FONTE)); ruim = [n for n, ok in R if not ok]
