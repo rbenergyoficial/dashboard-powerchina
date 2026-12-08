@@ -30,6 +30,9 @@
  "faxina-cache.yml": [
   "0 37 */6 * * *"
  ],
+ "fprod.yml": [
+  "0 27 0,16 * * *"
+ ],
  "inversores.yml": [
   "0 22 0,12,18 * * *"
  ],

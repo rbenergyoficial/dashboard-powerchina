@@ -1,0 +1,140 @@
+{
+ "tabelas": [
+  {
+   "usina": "M1",
+   "ceg": "038364-3",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038364-3_MAURITI 1_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038364-3_20260930_20261001_Funcao.csv",
+   "sha256": "ef6c81d79cd4bfa13bfc3ea39db6ecd490628327fd3af61cb05fff4ed796277c",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M2",
+   "ceg": "038365-1",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038365-1_MAURITI 2_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038365-1_20260930_20261001_Funcao.csv",
+   "sha256": "4be73e74b11eea67e1a29fde0ee6eab7f1dd278017e64f3986eee8579ed0587e",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M3",
+   "ceg": "038366-0",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038366-0_MAURITI 3_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038366-0_20260930_20261001_Funcao.csv",
+   "sha256": "423879bca2d588fd9d8212bd80b915c7697a08fd0a9cca064aecc65da84f6835",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M4",
+   "ceg": "038367-8",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038367-8_MAURITI 4_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038367-8_20260930_20261001_Funcao.csv",
+   "sha256": "c8fcab01f930be74dccfc4c0227619c50444d6fd5817d8b03294c1f2dadba599",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M5",
+   "ceg": "038368-6",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038368-6_MAURITI 5_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038368-6_20260930_20261001_Funcao.csv",
+   "sha256": "d269e62152f00edb2899d936e78ec19560c708f4aa09584a77585ddf28d0fbd3",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M6",
+   "ceg": "038369-4",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038369-4_MAURITI 6_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038369-4_20260930_20261001_Funcao.csv",
+   "sha256": "f706ad99e1d5d41aa38ca1960b5be1cdcf070861a6691d68774a2c98984a4ca0",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M7",
+   "ceg": "038370-8",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038370-8_MAURITI 7_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038370-8_20260930_20261001_Funcao.csv",
+   "sha256": "04bb6dc9712a5c164e23b6d85766786696f8bcbb7712079a4d181921fec15a73",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M8",
+   "ceg": "038371-6",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038371-6_MAURITI 8_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038371-6_20260930_20261001_Funcao.csv",
+   "sha256": "38ab3719c65428795241d8dac44b65da5abf838bc145e2c0bbbedd7dbc96d0eb",
+   "meses": [
+    "2026-10",
+    "2026-11",
+    "2026-12"
+   ]
+  },
+  {
+   "usina": "M9",
+   "ceg": "038372-4",
+   "publicada": "2026-09-30",
+   "vigente_de": "2026-10-01",
+   "arquivo": "038372-4_MAURITI 9_20260930_20261001_Funcao.csv",
+   "blob": "fprod/funcoes/038372-4_20260930_20261001_Funcao.csv",
+   "sha256": "7dd91e8978111ee5fc24dd9256fdac1e228827ae33dbac6fd0a64c5288be308b",
+   "meses": [
+    "2026-10"
+   ]
+  },
+  {
+   "usina": "M9",
+   "ceg": "038372-4",
+   "publicada": "2026-10-29",
+   "vigente_de": "2026-11-01",
+   "arquivo": "038372-4_MAURITI 9_20261029_20261101_Funcao.csv",
+   "blob": "fprod/funcoes/038372-4_20261029_20261101_Funcao.csv",
+   "sha256": "7486906129d8608d648825dd9dbdfc9788c6d77bd1f2d04e76155ffe25024482",
+   "meses": [
+    "2026-11"
+   ]
+  }
+ ]
+}

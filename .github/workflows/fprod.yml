@@ -1,0 +1,57 @@
+name: Funcao de produtividade -> fprod.json (ONS x medicao, por mes)
+
+# O dado da pagina "Funcao de produtividade" do portal. Ate 20/11/2026 era um arquivo do pacote do site, gerado a mao: cada dia novo
+# pedia uma rodada na maquina e a publicacao do site de novo. Aqui o gerador refaz sozinho o mes corrente e o anterior.
+#
+# Horario: o ONS publica o arquivo aberto duas vezes por dia (12h e 19h, hora de Brasilia) e o dia D-1 chega na publicacao do meio-dia;
+# a medicao vem do cmp_30min.json, que o comparativo.yml grava as 10:40 e as 20:40. Por isso 13:27 (o dia de ontem entra) e 21:27
+# (depois do comparativo da noite e da segunda publicacao do ONS, para pegar correcao). Quem le roda depois de quem grava.
+on:
+  schedule:
+    - cron: '27 16 * * *'   # 13:27 BRT
+    - cron: '27 0 * * *'    # 21:27 BRT
+  workflow_dispatch:
+
+concurrency:   # grava fprod.json: duas rodadas (relogio + agendador do GitHub) nao gravam juntas
+  # por branch: um dispatch de outra branch (que falha na guarda do main) nao cancela nem desloca a fila do main
+  group: gen-fprod-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gerar-fprod:
+    runs-on: ubuntu-latest
+    # 🔐 SEM A CHAVE DA CONTA (plano OIDC): le pela lib-le-dados e grava pela lib-conteiner com o token do proprio job, trocado no
+    #    Entra: valido ~1 h, emitido so para o `main` deste repositorio, com papel so de dado. As duas variaveis sao identificadores,
+    #    nao credenciais, e vao no env DO PASSO que grava: o ensaio deste job nao toca o storage e fica sem credencial nenhuma.
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      # O dispatch deixa escolher a branch na tela do Actions. Fora do main o Entra recusa a troca com um AADSTS que parece
+      # credencial quebrada: este passo FALHA antes, dizendo a causa (falha, nao pula: `if:` que pula esconderia o vermelho).
+      # A ref vem da variavel de ambiente, nunca interpolada no script: nome de branch com `$(...)` viraria comando.
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: '20'
+      - name: Instalar dependencias (SDK do Blob e leitor de parquet)
+        run: npm install @azure/storage-blob@12 hyparquet@1.31.5
+      # a regra inteira com dado sintetico e o gerador executado so com arquivos; cada plantio tem de reprovar
+      - name: Ensaio · funcao de produtividade (sem rede)
+        run: node scripts/ensaio-fprod.js
+      - name: Gerar fprod.json
+        env:
+          OUT: dados
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/gen-fprod.js

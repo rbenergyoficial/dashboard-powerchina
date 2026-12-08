@@ -30,6 +30,7 @@ on:
       - '.github/workflows/must.yml'              # plano OIDC, etapa 4: a mesma fiacao
       - '.github/workflows/irradiancia-ons.yml'
       - '.github/workflows/sager-disp.yml'
+      - '.github/workflows/fprod.yml'             # fprod-auto (20/11/2026): a mesma fiacao
       - '.github/workflows/way2-mes.yml'          # plano OIDC, etapa 4, grupo 2: a mesma fiacao
       - '.github/workflows/vigia.yml'
       - '.github/workflows/ons-consolidado.yml'   # plano OIDC, etapa 4, grupo 3: a mesma fiacao
