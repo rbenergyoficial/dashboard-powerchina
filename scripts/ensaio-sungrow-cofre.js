@@ -206,7 +206,8 @@ const lat = (n) => { const b = Number(process.env.FORJA_LATENCIA || 0); if (!b) 
 const fake = { BlobServiceClient: { fromConnectionString: () => ({ getContainerClient: (c) => ({
   async *listBlobsFlat(o) { conta('lista ' + c); for (const x of (F[c] || [])) if (!o || !o.prefix || x.name.startsWith(o.prefix))
     yield { name: x.name, properties: { contentLength: fs.statSync(x.file).size, lastModified: new Date(x.lastModified), contentMD5: x.md5 ? Buffer.from(x.md5, 'base64') : undefined } }; },
-  getBlobClient: (n) => ({ downloadToBuffer: async () => { conta('baixa ' + c + ' ' + n); const x = (F[c] || []).find((y) => y.name === n);
+  // sungrow-trocas-sigo: o registro de trocas vem do conteiner dados e nao e zip, conta a parte
+  getBlobClient: (n) => ({ downloadToBuffer: async () => { conta((c === 'dados' ? 'registro ' : 'baixa ') + c + ' ' + n);  const x = (F[c] || []).find((y) => y.name === n);
     if (!x) { const e = new Error('BlobNotFound'); e.statusCode = 404; throw e; }
     // sg-recarga: latencia por nome (pseudoaleatoria, fixa: a ordem de chegada difere da ordem da lista), downloads simultaneos e falha forjada
     voo += 1; conta('voo ' + voo + ' ' + Date.now());
@@ -281,7 +282,8 @@ function casosGerador(gen, lib) {
   R.okIdentico = k.codigo === 0 && dk.length === 0 && Object.keys(saida(r)).length >= 10;
   const lk = lidos(k) || {};
   R.okLidos = igual(Object.keys(lk), [NOME]) && lk[NOME] === ZIP_NOVO.length;
-  R.okBaixa = k.azure.filter((x) => x.startsWith('baixa ')).join('|') === 'baixa backup-dados-scada ' + COF + '~20261017-061500'
+  R.okBaixa = k.azure.filter((x) => x.startsWith('registro ')).join('|') === 'registro dados acervo/inversores.json'
+    && k.azure.filter((x) => x.startsWith('baixa ')).join('|') === 'baixa backup-dados-scada ' + COF + '~20261017-061500'
     && !k.azure.some((x) => x.includes('sungrow-raw'));
   const r12 = roda(gen, MUNDO.raw12, Object.assign({ FONTE: 'raw' }, xl)), u = roda(gen, MUNDO.uniao, Object.assign({ FONTE: 'uniao' }, xl));
   const du = u.codigo || r12.codigo ? ['estourou'] : difs(r12, u);
