@@ -135,6 +135,18 @@
    "meses": [
     "2026-11"
    ]
+  },
+  {
+   "usina": "M9",
+   "ceg": "038372-4",
+   "publicada": "2026-11-27",
+   "vigente_de": "2026-12-01",
+   "arquivo": "038372-4_CEFMT9_20261127_20261201_Funcao.csv",
+   "blob": "fprod/funcoes/038372-4_20261127_20261201_Funcao.csv",
+   "sha256": "81fcf4da9f156f90d1cbb1b6135b1f896eb80b32a7010fbe3ceb95fd6aa48d06",
+   "meses": [
+    "2026-12"
+   ]
   }
  ]
 }
