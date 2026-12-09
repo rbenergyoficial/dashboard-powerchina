@@ -176,8 +176,39 @@ def gera(le, agora=None):
         for e in ('Complexo', 'PPA', 'ML'): im[e] = [round(sum(im[u][j] for u in MEMB[e]), 2) for j in range(len(ds))]
         for j, k in enumerate(ds): perto(sum(g[u][j] for u in U), g['Complexo'][j], 0.3, 'dia: usinas x Complexo', k)
         DIA[m] = dict(g=g, i=im)
+    # ------------------------------------------------ historico por mes fechado (perdas, ONS, ativos, documentos): vem da base; o periodo soma os meses que tem o dado
+    H, HP = B.get('hist') or {}, collections.OrderedDict()
+    for m, h in H.items():
+        if m not in B['meses']: raise Falha('historico de mes sem documento: ' + m)
+        C = B['mensal']['Complexo'][m]; o = h['ons']; L = h['trocas']['lista']
+        for u in U: perto(sum(1 for x in L if x[2] == u), B['mensal'][u][m]['trocas'], 0, 'historico: trocas', m, u)
+        for e, x in h['must'].items(): perto(max(x['d']), B['mensal'][e][m]['must'][0], 0.006, 'historico: demanda maxima', m, e)
+        if o['impedida']: perto(sum(o['impedida']), C['imp'], 0.5, 'historico: impedida por dia x mes', m)
+        if o['horas']: perto(sum(x or 0 for x in o['horas']), C['hr'], 0.01, 'historico: horas por dia x mes', m)
+        perto(sum(h['docs']['por_tipo'].values()), h['docs']['n'], 0, 'historico: documentos por tipo', m)
+    for i in ids:
+        ms = [m for m in P[i]['meses'] if m in H]; o = {}
+        if not ms: continue
+        mp = [m for m in ms if H[m]['perdas']]; o['meses'] = ms; o['perdas_meses'] = mp; o['perdas'] = None
+        if mp:
+            o['perdas'] = {}
+            for e in ENT:
+                d, cc, ca, ct, md, cs = [sum(H[m]['perdas'][e][j] for m in mp) for j in range(6)]; w = dict(dias=d, cc=round(cc, 2), ca=round(ca, 2), med=round(md, 2), cons=round(cs, 2), p_conv=round(pc(cc - ca, cc), 2), p_med=round(pc(ct - md, ct), 2), p_cons=round(pc(cs, md), 2)); nf[0] += 1
+                if not all(0 <= w[k] <= 10 for k in ('p_conv', 'p_med', 'p_cons')): raise Falha('perda fora da faixa fisica: %s %s %s' % (i, e, w))
+                o['perdas'][e] = w
+        tr_ = collections.Counter((x[2], x[3]) for m in ms for x in H[m]['trocas']['lista']); md_ = collections.Counter(x[3] for m in ms for x in H[m]['trocas']['lista'])
+        o['trocas'] = dict(n=sum(md_.values()), termicas=sum(H[m]['trocas']['termicas'] for m in ms), por_modo=dict(sorted(md_.items(), key=lambda kv: (-kv[1], kv[0]))), modo_us={u: {k: tr_[(u, k)] for k in md_ if tr_[(u, k)]} for u in U})
+        o['trafo'] = {t: max((H[m]['trafo'][t] for m in ms), key=lambda x: x['carga']) for t in H[ms[0]]['trafo']}
+        mo = collections.Counter()
+        for m in ms:
+            for x in H[m]['ons']['motivos']: mo[x['k']] += x['h']
+        o['motivos'] = [dict(k=k, h=v, parte_h=round(pc(v, sum(mo.values())), 4)) for k, v in sorted(mo.items(), key=lambda kv: (-kv[1], kv[0]))]; o['dias_restr'] = sum(H[m]['ons']['dias_restr'] for m in ms)
+        dc = collections.Counter()
+        for m in ms: dc.update(H[m]['docs']['por_tipo'])
+        o['docs'] = dict(n=sum(dc.values()), por_tipo=dict(sorted(dc.items(), key=lambda kv: (-kv[1], kv[0]))))
+        HP[i] = o
     vivo = dict(mes=VIVOS[-1] if VIVOS else None, ate=ATE, dias=len(DV[VIVOS[-1]]) if VIVOS else 0, ons_ate=ONS, med_ate=med, atraso=atraso, atualizado=ex['atualizado'])
-    return dict(ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
+    return dict(ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), hist=H, hper=HP, vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
 
 
 def leitor(pasta):

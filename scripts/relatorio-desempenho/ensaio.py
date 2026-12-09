@@ -90,6 +90,27 @@ def casos(g):
     def comR(W): W['relatorio_desempenho_base.json']['retr'] = copy.deepcopy(RT)
     caso('retrato do documento emitido passa da base ao produto sem recalculo', lambda: (lambda D: D['retr'] == RT and c(D, '2026-11')['entregue'] == 9000)(roda(muda(comR), '2026-12-07')))
     caso('base sem retrato: o produto leva o retrato vazio, nada quebra', lambda: roda(A, '2026-12-07')['retr'] == {})
+    def comH(W):
+        B = W['relatorio_desempenho_base.json']; B['hist'] = {}
+        for m in MS[-9:]:      # mar a nov/26; perdas so de abr em diante, com o peso de cada mes diferente
+            k = int(m[5:]); cc = 1000.0 * k
+            B['hist'][m] = dict(perdas=None if k < 4 else {e: [k, cc, cc * (0.98 if k < 11 else 0.95), cc * 0.98, cc * 0.97, cc * 0.01] for e in ENT}, must={e: dict(d=[70.0, 90.0]) for e in ['Complexo'] + U},
+                                trocas=dict(lista=[[m + '-05', 'INV', u, 'a' if u < 'M5' else 'b'] for u in U], termicas=2, media12=9.0), trafo={'04T1': dict(carga=60.0 + (20 if k == 7 else k), dia=m + '-03')}, sager=None,
+                                ons=dict(dias_restr=2, horas=[4.0, 6.0, None], impedida=None if k < 5 else [400.0, 500.0], motivos=[dict(k='freq', h=k), dict(k='lt', h=1)]), docs=dict(n=3, por_tipo=dict(NT=2, RO=1)), sem={})
+    hp = lambda i: roda(muda(comH), '2026-12-07')['hper'][i]; nh = lambda f: muda(lambda W: (comH(W), f(W['relatorio_desempenho_base.json']['hist'])))
+    caso('historico do mes passa da base ao produto sem recalculo', lambda: (lambda W: roda(W, '2026-12-07')['hist'] == W['relatorio_desempenho_base.json']['hist'])(muda(comH)))
+    caso('base sem historico: produto com os dois blocos vazios', lambda: (lambda D: D['hist'] == {} and D['hper'] == {})(roda(A, '2026-12-07')))
+    caso('perda do ano pelos somatorios, nao pela media dos meses', lambda: (hp('2026')['perdas']['M1']['cc'], hp('2026')['perdas']['M1']['p_conv'], hp('2026')['perdas']['M1']['dias']) == (60000.0, 2.55, 60))
+    caso('periodo diz os meses que tem perdas; mes sem fonte fica vazio', lambda: hp('2026T1')['perdas'] is None and hp('2026T1')['perdas_meses'] == [] and hp('2026S1')['perdas_meses'] == ['2026-04', '2026-05', '2026-06'])
+    caso('ano: trocas, motivos e documentos somam os meses; transformador e o maior', lambda: (lambda o: (o['trocas']['n'], o['trocas']['por_modo'], o['motivos'][0]['h'], o['motivos'][1]['h'], o['dias_restr'], o['docs']['por_tipo'], o['trafo']['04T1']['dia']) == (81, {'b': 45, 'a': 36}, 63, 9, 18, {'NT': 18, 'RO': 9}, '2026-07-03'))(hp('2026')))
+    caso('mes em curso sem documento nao entra no historico', lambda: (lambda D: '2026-12' not in D['hper'] and '2026-12' not in D['hper']['2026']['meses'])(roda(muda(comH), '2026-12-07')))
+    caso('recusa troca do historico diferente da do mes', lambda: recusa(nh(lambda H: H['2026-05']['trocas']['lista'].pop()), '2026-12-07', 'historico: trocas'))
+    caso('recusa demanda maxima do historico diferente da do mes', lambda: recusa(nh(lambda H: H['2026-05']['must']['M2'].update(d=[95.0])), '2026-12-07', 'historico: demanda'))
+    caso('recusa impedida por dia que nao soma o mes', lambda: recusa(nh(lambda H: H['2026-06']['ons'].update(impedida=[400.0, 600.0])), '2026-12-07', 'impedida por dia'))
+    caso('recusa horas por dia que nao somam o mes', lambda: recusa(nh(lambda H: H['2026-06']['ons'].update(horas=[4.0, 7.0])), '2026-12-07', 'horas por dia'))
+    caso('recusa perda fora da faixa fisica', lambda: recusa(nh(lambda H: H['2026-06']['perdas'].update(M4=[6, 6000.0, 7000.0, 6000.0, 5900.0, 10.0])), '2026-12-07', 'faixa fisica'))
+    caso('recusa documentos por tipo que nao somam o total', lambda: recusa(nh(lambda H: H['2026-06']['docs'].update(n=4)), '2026-12-07', 'documentos'))
+    caso('recusa historico de mes sem documento', lambda: recusa(nh(lambda H: H.update({'2026-12': H['2026-11']})), '2026-12-07', 'sem documento'))
     def maisM1(W): [x.update(liq_mwh=90.0) for x in W['executivo.json']['serie_dia_ufv'] if x['ufv'] == 'M1' and x['dia'] == '2026-12-03']
     caso('recusa usina que nao soma o Complexo', lambda: recusa(muda(maisM1), '2026-12-07', 'nao fecha'))
     caso('recusa possivel dos dias diferente da publicada', lambda: recusa(muda(lambda W: [x.update(potencial_mwh=99999.0) for x in W['executivo.json']['serie_ufv'] if x['mes'] == '2026-12']), '2026-12-07', 'possivel'))
@@ -108,7 +129,10 @@ PLANTIOS = [('conta o dia de hoje', 'while d.isoformat() < HOJE:', 'while d.isof
             ('mes virado fecha sem documento', "PER = [(m, 'm', [m], m in DV) for m in MESES]", "PER = [(m, 'm', [m], m == UM) for m in MESES]"), ('aceita dia do operador pela metade', "if ca[11:16] != '23:30' and ONS:", 'if False:'),
             ('nao confere o emitido', "if i not in P or P[i]['v'] != esp:", 'if False:'), ('sem guarda de idade', 'agora - at > dt.timedelta(hours=30)', 'False'), ('possivel = entregue + impedida', "poss=round(sum(co[(u, k)]['potencial_mwh']", "poss=round(sum(sd[(u, k)] + co[(u, k)]['cortado_mwh'] + 1"),
             ('troca sem corte de data', "            if vale(k): tr[", "            if k: tr["), ('fechamento frouxo', 'not abs(a - b) <= tol', 'False'),
-            ('retrato do emitido fica na base', "retr=B.get('retr', {}), ", "retr={}, ")]
+            ('retrato do emitido fica na base', "retr=B.get('retr', {}), ", "retr={}, "), ('historico fica na base', 'hist=H, hper=HP, ', 'hist={}, hper=HP, '),
+            ('periodo so com o ultimo mes', "ms = [m for m in P[i]['meses'] if m in H]; o = {}", "ms = [m for m in P[i]['meses'] if m in H][-1:]; o = {}"), ('perda sobre a saida', 'p_conv=round(pc(cc - ca, cc), 2)', 'p_conv=round(pc(cc - ca, ca), 2)'),
+            ('transformador pelo menor', "o['trafo'] = {t: max(", "o['trafo'] = {t: min("), ('historico sem conferir a impedida', "if o['impedida']: perto(", "if False: perto("), ('historico sem conferir as horas', "if o['horas']: perto(", "if False: perto("),
+            ('historico aceita qualquer mes', "if m not in B['meses']: raise", "if False: raise"), ('perda sem faixa', "if not all(0 <= w[k] <= 10 for", "if False and not all(0 <= w[k] <= 10 for")]
 
 if __name__ == '__main__':
     R = casos(carrega(FONTE)); ruim = [n for n, ok in R if not ok]
