@@ -377,8 +377,11 @@ function trocasDoSigo(doc) {
 /* posicaoPelaPlanilha(inv, ident, trocas, dup): o INSTALADO sem posicao assume a posicao da troca quando tudo confere com o logger:
    o retirado e quem ocupa a posicao (ident), os dois na mesma usina e na mesma pasta do logger, o retirado sem leitura a partir do
    primeiro dia proprio do instalado (o primeiro que nao e duplicado do retirado, a regra do janelasTroca), esse dia nao antes da data
-   da troca, e nenhum outro numero de serie da posicao lendo a partir dele. O mesmo instalado em duas posicoes, ou duas atribuicoes
-   para a mesma posicao: nada vale. O que nao confere volta em `recusados` com o motivo (o gerador escreve no log).
+   da troca, e nenhum outro numero de serie da posicao lendo a partir dele. Duas atribuicoes para a mesma posicao: nada vale.
+   O REINSTALADO (sungrow-reinstalado, 08/12/2026): o inversor reparado volta ao campo em outra posicao (A2431612239: instalado na M4 em
+   07/2025, retirado em 10/2025, instalado na M8 em 12/2026). Vale a ULTIMA instalacao, se o registro traz a retirada dele da posicao
+   anterior entre as duas; sem ela, o mesmo instalado em duas posicoes e erro de registro e nada vale. E o que ja tem posicao no mapa, foi
+   retirado dela e esta instalado em outra volta em `recusados` com `preso: true`: o mapa guarda uma posicao por serie e nao o move. O que nao confere volta em `recusados` com o motivo (o gerador escreve no log).
    Devolve { atribui: { sn: { pos, d, metodo, dono } }, recusados: [{ sn, motivo }] } */
 function posicaoPelaPlanilha(inv, ident, trocas, dup) {
   const eDup = typeof dup === 'function' ? dup : () => false;
@@ -387,11 +390,19 @@ function posicaoPelaPlanilha(inv, ident, trocas, dup) {
   const porSn = new Map();
   for (const t of trocas || []) (porSn.get(t.instalado) || porSn.set(t.instalado, []).get(t.instalado)).push(t);
   const cand = {}, recusados = [];
-  for (const [sn, ts] of porSn) {
-    if (I[sn] || !dias(sn).length) continue;                       // ja tem posicao, ou o logger nao o le
+  // a retirada do inversor `sn` da posicao `pos`, de `de` a `ate`
+  const saiu = (sn, pos, de, ate) => (trocas || []).some((t) => t.retirado === sn && t.pos === pos && t.d >= de && t.d <= ate);
+  for (const [sn, lista] of porSn) {
+    if (!dias(sn).length) continue;                                // o logger nao o le
+    const ts = lista.slice().sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0)), ult = ts[ts.length - 1];
+    if (I[sn]) {                                                   // ja tem posicao: fica, e so o reinstalado em outra avisa
+      if (I[sn].pos !== ult.pos && saiu(sn, I[sn].pos, '', ult.d) && dias(sn).some((d) => d >= ult.d))
+        recusados.push({ sn, preso: true, motivo: 'reinstalado em ' + ult.pos + ' em ' + ult.d + ', o mapa ainda o tem em ' + I[sn].pos });
+      continue;
+    }
     const ps = [...new Set(ts.map((t) => t.pos))].sort();
-    if (ps.length > 1) { recusados.push({ sn, motivo: 'instalado em mais de uma posicao no registro: ' + ps.join('|') }); continue; }
-    const t = ts.slice().sort((a, b) => (a.d < b.d ? 1 : -1))[0];
+    if (!ts.every((t, i) => !i || t.pos === ts[i - 1].pos || (ts[i - 1].d < t.d && saiu(sn, ts[i - 1].pos, ts[i - 1].d, t.d)))) { recusados.push({ sn, motivo: 'instalado em mais de uma posicao no registro: ' + ps.join('|') }); continue; }
+    const t = ult;
     const u = t.pos.split('/')[0], o = inv[sn], dono = t.retirado;
     if (o.ufv !== u) { recusados.push({ sn, motivo: 'o logger o le em ' + o.ufv + ', o registro o poe em ' + t.pos }); continue; }
     if (!dono || !I[dono] || I[dono].pos !== t.pos || !inv[dono]) { recusados.push({ sn, motivo: 'o retirado ' + dono + ' nao e quem ocupa ' + t.pos }); continue; }

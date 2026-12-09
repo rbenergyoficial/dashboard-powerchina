@@ -243,6 +243,17 @@ function casosPlanilha(D) {
     R.okOcupada = nada(P(H, I, troca())); }                                                         // outro numero de serie ja le na INV18
   { const H = base(), I = id(); I.N = { pos: 'M9/TS1/INV16' }; const V = P(H, I, troca());
     R.okJaTem = !Object.keys(V.atribui).length && !V.recusados.length; }
+  // o reinstalado (sungrow-reinstalado, 08/12/2026): N esteve na M4 ate 2025, saiu para reparo e entrou na INV18 em 16/10/2026
+  const velha = { pos: 'M4/TS1/INV08', d: '2025-07-15', retirado: 'V', instalado: 'N' }, saida = { pos: 'M4/TS1/INV08', d: '2025-10-14', retirado: 'N', instalado: 'Z' };
+  { const H = base(), V = P(H, id(), [...troca(), saida, velha]);
+    R.okReinst = !!V.atribui.N && V.atribui.N.pos === 'M9/TS1/INV18' && V.atribui.N.dono === 'C' && !V.recusados.length; }
+  { const H = base(); R.okReinstSemSaida = nada(P(H, id(), [velha, ...troca()])); }                  // sem a retirada no meio: erro de registro
+  { const H = base(); R.okReinstSaidaDepois = nada(P(H, id(), [velha, ...troca(), Object.assign({}, saida, { d: '2026-10-20' })])); }
+  { const H = base(); R.okReinstOutraSaida = nada(P(H, id(), [velha, ...troca(), Object.assign({}, saida, { pos: 'M4/TS1/INV09' })])); }
+  { const H = base(), I = id(); I.N = { pos: 'M4/TS1/INV08' }; const V = P(H, I, [velha, saida, ...troca()]);       // ja lido na posicao antiga: avisa e nao move
+    R.okPreso = !Object.keys(V.atribui).length && V.recusados.length === 1 && V.recusados[0].sn === 'N' && V.recusados[0].preso === true; }
+  { const H = base(), I = id(); I.N = { pos: 'M9/TS1/INV18' }; const V = P(H, I, [velha, saida, ...troca()]);       // ja na posicao nova: nada a dizer
+    R.okNoLugar = !Object.keys(V.atribui).length && !V.recusados.length; }
   // a leitura do arquivo do SIGO (sungrow-trocas-sigo, 07/12/2026): INV3 -> INV03, a M1 que a planilha chamava de M10, serie minuscula, sem
   // instalado fora, sem retirado dentro (retirado nulo); outra origem, conteudo editado, troca a menos e arquivo sem META estouram
   const T = (() => { try { return D.trocasDoSigo(sigoForjado(TROCAS_F)); } catch (e) { return null; } })();
@@ -418,7 +429,7 @@ async function lib() {
   for (const k of CV) ok(V[k], k);
   console.log('7c · a troca pelo registro de substituicoes do SIGO (lib-sungrow-disp)');
   const PL = casosPlanilha(require('./lib-sungrow-disp.js'));
-  const CP = ['okPlanilha', 'okRetirado', 'okUsinaP', 'okPastaP', 'okDonoLeP', 'okAntes', 'okDuasPos', 'okDoisNaPos', 'okOcupada', 'okJaTem', 'okLeitura', 'okOrigem', 'okEditado', 'okCortado', 'okSemMeta'];
+  const CP = ['okPlanilha', 'okRetirado', 'okUsinaP', 'okPastaP', 'okDonoLeP', 'okAntes', 'okDuasPos', 'okDoisNaPos', 'okOcupada', 'okJaTem', 'okReinst', 'okReinstSemSaida', 'okReinstSaidaDepois', 'okReinstOutraSaida', 'okPreso', 'okNoLugar', 'okLeitura', 'okOrigem', 'okEditado', 'okCortado', 'okSemMeta'];
   for (const k of CP) ok(PL[k], k);
   console.log('7b · a copia do supervisorio e o nome que o gen-perdas grava');
   ok((await casosCopia(L)).okCopia, 'okCopia: existe, semeia, aborta com o antigo do logger, aborta com a copia contaminada, nada a semear');
@@ -482,6 +493,12 @@ async function lib() {
   planta(LIBD, LIBDP, 'planilha sem conferir a posicao ocupada', [['const outro = Object.keys(I).find(', 'const outro = [].find(']], plCasos('okOcupada'));
   planta(LIBD, LIBDP, 'planilha com dois instalados na mesma posicao', [['if (sns.length > 1) { for (const sn of sns) recusados', 'if (false) { for (const sn of sns) recusados']], plCasos('okDoisNaPos'));
   planta(LIBD, LIBDP, 'planilha com o INV sem o zero', [["return m ? 'INV' + m[1].padStart(2, '0') : null;", "return m ? 'INV' + m[1] : null;"]], plCasos('okLeitura'));
+  planta(LIBD, LIBDP, 'reinstalado recusado (a regra de antes)', [['if (!ts.every((t, i) => !i || t.pos === ts[i - 1].pos ||', 'if (ps.length > 1 || !ts.every((t, i) => !i || t.pos === ts[i - 1].pos ||']], plCasos('okReinst'));
+  planta(LIBD, LIBDP, 'reinstalado pela primeira posicao', [['ult = ts[ts.length - 1];', 'ult = ts[0];']], plCasos('okReinst'));
+  planta(LIBD, LIBDP, 'reinstalado sem exigir a retirada', [['(ts[i - 1].d < t.d && saiu(sn, ts[i - 1].pos, ts[i - 1].d, t.d))', '(ts[i - 1].d < t.d)']], plCasos('okReinstSemSaida'));
+  planta(LIBD, LIBDP, 'retirada depois da reinstalacao aceita', [['t.d >= de && t.d <= ate);', 't.d >= de);']], plCasos('okReinstSaidaDepois'));
+  planta(LIBD, LIBDP, 'retirada de outra posicao aceita', [['t.retirado === sn && t.pos === pos && ', 't.retirado === sn && ']], plCasos('okReinstOutraSaida'));
+  planta(LIBD, LIBDP, 'reinstalado preso na posicao antiga sem aviso', [["if (I[sn].pos !== ult.pos && saiu(sn, I[sn].pos, '', ult.d)", "if (false && saiu(sn, I[sn].pos, '', ult.d)"]], plCasos('okPreso'));
   planta(LIBD, LIBDP, 'registro de outra origem aceito', [["if (!/^SIGO\\b/.test(String(M.origem || '')))", 'if (false)']], plCasos('okOrigem'));
   planta(LIBD, LIBDP, 'registro editado aceito', [['if (sha !== M.sha256_16)', 'if (false)']], plCasos('okEditado'));
   planta(LIBD, LIBDP, 'registro cortado aceito', [['if (!B.substituicoes.length || B.substituicoes.length !== (M.linhas || {}).substituicoes)', 'if (false)']], plCasos('okCortado'));

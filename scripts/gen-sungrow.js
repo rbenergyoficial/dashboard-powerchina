@@ -512,7 +512,7 @@ async function* adiante(lista, n) {
       const R = D.posicaoPelaPlanilha(H.inv, ident, P.trocas, dupVaga);
       for (const [sn, a] of Object.entries(R.atribui)) { ident[sn] = a; delete busca[sn];
         console.log('  registro de trocas: ' + sn + ' -> ' + a.pos + ' a partir de ' + a.d + ' (retirado ' + a.dono + ')'); }
-      for (const x of R.recusados) console.log('  ⚠️ registro de trocas recusado: ' + x.sn + ' · ' + x.motivo);
+      for (const x of R.recusados) console.log((x.preso ? '::warning::inversor reinstalado com a posicao antiga no mapa: ' : '  ⚠️ registro de trocas recusado: ') + x.sn + ' · ' + x.motivo);
       console.log('  registro de trocas (ultimo lancamento ' + P.em + '): ' + P.trocas.length + ' troca(s) com o instalado · nesta rodada '
         + Object.keys(R.atribui).length + ' posicionado(s), ' + R.recusados.length + ' recusado(s)');
     } }
