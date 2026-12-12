@@ -50,3 +50,41 @@ jobs:
           OUT_BLOB: inversores.json
           SIGO_BLOB: acervo/inversores.json
         run: node scripts/gen-inversores.js
+      # inversores-horario (12/12/2026): o "Horario das falhas" da tela Inversores (dados/inversores_horario.json), da regra da auditoria de
+      # horario das falhas. Independente do inversores.json: vem DEPOIS dele, e nada aqui o barra. O ensaio de regra roda mesmo com vermelho
+      # acima (`!cancelled()`), sem rede e sem credencial; o gerador depende so dele. 💰 Os meses fechados de hist/alarmes_* nao mudam:
+      # a copia do Actions (lib-cache-blob) evita baixar ~20 MB a cada rodada.
+      - name: Ensaio · horario das falhas (regra, ponta a ponta e plantios)
+        id: ens_horario
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-inversores-horario.js
+      - name: Restaurar a copia dos meses de alarmes
+        if: ${{ !cancelled() && steps.ens_horario.outcome == 'success' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: .cache-blob
+          key: inversores-horario-${{ github.run_id }}
+          restore-keys: inversores-horario-
+      - name: Gerar inversores_horario.json
+        id: gen_horario
+        if: ${{ !cancelled() && steps.ens_horario.outcome == 'success' }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          OUT_CONTAINER: dados
+          OUT_BLOB: inversores_horario.json
+          CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob
+        run: node scripts/gen-inversores-horario.js
+      # o publicado contra os numeros da auditoria (janela fechada ate 10/12/2026). So le: a SAS de leitura.
+      - name: Ensaio · o inversores_horario.json publicado contra a auditoria
+        if: ${{ !cancelled() && steps.gen_horario.outcome == 'success' }}
+        env:
+          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}
+        run: node scripts/ensaio-inversores-horario.js --produto
+      - name: Guardar a copia dos meses de alarmes
+        if: ${{ !cancelled() && hashFiles('.cache-blob/**/*.meta') != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: .cache-blob
+          key: inversores-horario-${{ hashFiles('.cache-blob/**/*.meta') }}
