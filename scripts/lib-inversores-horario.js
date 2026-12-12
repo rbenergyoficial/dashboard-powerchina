@@ -76,9 +76,15 @@ function duracao(e, agora) {
 }
 
 /* cobertura de uma fonte: o primeiro e o último dia que os blobs dizem ter lido (`dias`), não o primeiro e o último evento */
+/* os dias lidos, a partir do primeiro mês em que a fonte traz algum evento de inversor: antes disso o arquivo existe, mas os inversores
+   ainda não estavam nele (o supervisório de out a dez/2024 não tem nenhum evento inversor_*), e contar esses dias faria "zero falha" de
+   um período sem leitura (inversores-horario, 12/12/2026) */
+const temInversor = (j) => (j.ev || []).some((e) => String(e.c).startsWith('inversor_'));
 function cobertura(blobs) {
+  const ms = Object.keys(blobs).sort(), k = ms.findIndex((m) => temInversor(blobs[m]));
+  if (k < 0) return null;
   let a = null, b = null;
-  for (const j of Object.values(blobs)) for (const d of j.dias || []) { if (a === null || d < a) a = d; if (b === null || d > b) b = d; }
+  for (const m of ms.slice(k)) for (const d of blobs[m].dias || []) { if (a === null || d < a) a = d; if (b === null || d > b) b = d; }
   return a ? [a, b] : null;
 }
 

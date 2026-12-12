@@ -29,6 +29,9 @@ const g = (id, t, i, f, x) => Object.assign({ id: 'L' + id, c: 'inversor_falha',
 const AGORA = '2026-05-20T12:00:00';
 function forja() {
   const scada = {
+    '2026-03': SC(['2026-03-01', '2026-03-31'], [                              // o mês sem inversor nenhum: fora da cobertura
+      s(13, 'M1/TS1/INV01', '2026-03-10T10:00:00', '2026-03-10T10:05:00', { c: 'trafo_ts' }),
+    ]),
     '2026-04': SC(['2026-04-01', '2026-04-30'], [
       s(1, 'M1/TS1/INV01', '2026-04-10T06:59:59', '2026-04-10T07:29:59'),        // 30 min cravados: curta, hora 6
       s(2, 'M1/TS1/INV02', '2026-04-10T07:00:00', '2026-04-10T07:30:01'),        // 30 min e 1 s: longa, hora 7
@@ -92,6 +95,7 @@ function julga(H) {
   C(JSON.stringify(o.cobertura) === JSON.stringify({ s: ['2026-04-01', '2026-05-20'], e: ['2026-05-03', '2026-05-19'], r: ['2026-05-03', '2026-05-19'] }),
     'a cobertura não saiu dos dias lidos (dias), mas de outra coisa: ' + JSON.stringify(o.cobertura));
   C(o.ate === '2026-05-20', 'o último dia não é o maior da cobertura: ' + o.ate);
+  C(o.cobertura.s && o.cobertura.s[0] === '2026-04-01', 'o mês do supervisório sem nenhum evento de inversor entrou na cobertura: ' + JSON.stringify(o.cobertura.s));
   C(soma(o.linhas.filter((l) => l[3] === 's'), 5) === o.totais.s && soma(o.linhas.filter((l) => l[3] === 'e'), 5) === o.totais.e, 'os totais não fecham com a soma das linhas');
   C(o.linhas.every((l) => l[6] + l[7] <= l[5]), 'longas + curtas passam do total de alguma linha');
   // esquema e nome do mês
@@ -138,11 +142,12 @@ function julgaGen(genArq, H) {
 }
 
 /* os números da auditoria, sobre um arquivo montado (pela lib ou o publicado). Tolerância = meia casa publicada (uma decimal) */
-const REF = { ate: '2026-12-10', s: 9036, e: 1218, r: 5209,
+const REF = { ate: '2026-12-10', s: 9036, e: 1218, r: 5209, cobS: '2025-01-01', cobE: '2026-04-03',
   m12: { de: '2025-12-11', ate: '2026-12-10', s: 1899, sAntes7: 46.6, n: 3117, fora: 54.5, longas: 398, auto30: 87.2, lider: 'M3', liderPct: 75.3 } };
 function julgaReferencia(H, o) {
   const f = [], C = (ok, m) => { if (!ok) f.push(m); }, p = (a, b) => (b ? 100 * a / b : NaN), perto = (x, y) => Math.abs(x - y) <= 0.05;
   const t = H.resumo(o, null, REF.ate);
+  C(o.cobertura && o.cobertura.s && o.cobertura.s[0] === REF.cobS && o.cobertura.e && o.cobertura.e[0] === REF.cobE, 'a cobertura começa em ' + JSON.stringify(o.cobertura) + ' (auditoria: supervisório ' + REF.cobS + ', logger ' + REF.cobE + '; antes disso não há inversor nos arquivos)');
   C(t.s === REF.s && t.e === REF.e && t.r === REF.r, 'até ' + REF.ate + ': supervisório ' + t.s + ' (auditoria ' + REF.s + '), equipamento ' + t.e + ' (' + REF.e + '), rede ' + t.r + ' (' + REF.r + ')');
   const M = REF.m12, a = H.resumo(o, M.de, M.ate);
   C(a.s === M.s && perto(p(a.sAntes7, a.s), M.sAntes7), '12 meses: supervisório ' + a.s + ' e ' + p(a.sAntes7, a.s).toFixed(2) + '% antes das 07h (auditoria ' + M.s + ' e ' + M.sAntes7 + '%)');
@@ -171,7 +176,8 @@ const PLANTIOS_LIB = [
   ['a falha sem fim vira curta', "return agora && min(e.i, agora) < LIMITE_MIN ? null : 'longa';", "return 'curta';"],
   ['o aberto recente vira longa', "return agora && min(e.i, agora) < LIMITE_MIN ? null : 'longa';", "return 'longa';"],
   ['a hora lida como UTC e passada a BRT', 'hora = Number(String(e.i).slice(11, 13))', "hora = new Date(e.i + 'Z').getUTCHours() - 3 + (new Date(e.i + 'Z').getUTCHours() < 3 ? 24 : 0)"],
-  ['a cobertura pelos eventos', 'for (const d of j.dias || [])', 'for (const d of (j.ev || []).map((x) => String(x.i).slice(0, 10)))'],
+  ['a cobertura pelos eventos', 'for (const d of blobs[m].dias || [])', 'for (const d of (blobs[m].ev || []).map((x) => String(x.i).slice(0, 10)))'],
+  ['a cobertura conta o mês sem inversor', 'const ms = Object.keys(blobs).sort(), k = ms.findIndex((m) => temInversor(blobs[m]));', 'const ms = Object.keys(blobs).sort(), k = 0;'],
   ['o armazém passa por mês', 'const m = MES_RE.exec(n);', 'const m = /alarmes_(scada|logger)_\\D*(\\d{4})_(\\d{2})/.exec(n);'],
   ['o esquema do logger não se confere', 'if (j.esquema !== ESQ_LOGGER) throw', 'if (false) throw'],
   ['o tipo sai como texto de tela', "TIPO_SCADA = 'parado_falha'", "TIPO_SCADA = 'Parado por falha'"],
