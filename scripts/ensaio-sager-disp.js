@@ -8,7 +8,8 @@
  * coluna de IRRADIANCIA) e confere o que a regra extrai. Esperados escritos a mao.
  * PLANTIOS: cada defeito e plantado reescrevendo o PROPRIO codigo da lib/gerador (troca de texto com contagem exata) e o ensaio tem
  * de reprovar — publicado lido da celula, amarelo ignorado, usina pela posicao, marca vermelha so na coluna da disponibilidade,
- * virgula decimal lida como milhar, versao mais ANTIGA do arquivo.
+ * virgula decimal lida como milhar, versao mais ANTIGA do arquivo, so a redacao da contestacao (12/12/2026: o comentario do dado
+ * insatisfatorio diz "marcado pelo ONS como dado insatisfatorio. Valor informado pelo agente" e travou o gerador desde 23/11).
  */
 const fs = require('fs');
 const path = require('path');
@@ -64,8 +65,12 @@ function pasta(o) {
     + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills>'
     + '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0"/><xf numFmtId="0" fontId="0" fillId="2" applyFill="1"/><xf numFmtId="0" fontId="1" fillId="0" applyFont="1"/></cellXfs></styleSheet>';
   const refM2 = L(23 + ORDEM.indexOf(2)) + '11';
+  /* insat: a redacao do dado que o ONS marcou insatisfatorio (o valor do agente vem como "informado") */
+  const texto = o.insat
+    ? 'Valor no SAGER: 0,000 MW, marcado pelo ONS como dado insatisfatório. Valor informado pelo agente: ' + (o.comDiverge ? '20,000' : '24,555') + ' MW, disponibilidade efetiva.'
+    : 'Valor no SAGER: 0,000 MW. Valor proposto pelo agente: ' + (o.comDiverge ? '20,000' : '24,555') + ' MW, disponibilidade efetiva.';
   const com = o.semComentario ? '<comments><commentList></commentList></comments>'
-    : '<comments><commentList><comment ref="' + refM2 + '" authorId="0"><text><r><t>Valor no SAGER: 0,000 MW. Valor proposto pelo agente: ' + (o.comDiverge ? '20,000' : '24,555') + ' MW, disponibilidade efetiva.</t></r></text></comment></commentList></comments>';
+    : '<comments><commentList><comment ref="' + refM2 + '" authorId="0"><text><r><t>' + texto + '</t></r></text></comment></commentList></comments>';
   return zip([
     ['xl/workbook.xml', '<workbook><sheets><sheet name="Patamares" sheetId="1" r:id="rId1"/><sheet name="Restrições" sheetId="2" r:id="rId2"/></sheets></workbook>'],
     ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Type="ws" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="ws" Target="worksheets/sheet2.xml"/></Relationships>'],
@@ -102,6 +107,10 @@ function julga(Lib, G, fala) {
   r.okSemComentario = estoura({ semComentario: true }, /sem o comentario/);
   r.okDiverge = estoura({ comDiverge: true }, /difere da celula/);
   r.okRepetido = estoura({ pats: ['00:00 - 00:29', '00:00 - 00:29'] }, /repetido/);
+  // a redacao do insatisfatorio: publicado e do agente lidos igual a da contestacao; divergente continua estourando
+  let xi = null; try { xi = Lib.extrai(Lib.leXlsx(pasta({ insat: true }), 'Patamares')); } catch (e) { d(e.message); }
+  r.okInsatisfatorio = !!xi && xi.serie[0].p[1] === 0 && xi.serie[0].c[1] === 24.555 && xi.contestadas === 1
+    && estoura({ insat: true, comDiverge: true }, /difere da celula/);
   // gerador: versao mais nova e conferencia do dia
   const P = 'SAGER_ONS/Historico/RelatorioGeral_MRT_Historico.xlsx';
   r.okVersao = G.maisNova([P, P + '~20261009-134200', P + '~20261011-040002', P + '~20261010-040001', 'SAGER_ONS/Historico/outro.xlsx']) === P + '~20261011-040002'
@@ -126,6 +135,7 @@ const PL = [
   ['usina pela posicao da coluna', 'lib-sager-disp.js', 'const u = usinaDe(c.v); if (u) { if (m[u])', 'const u = p.c - f[0] + 1; if (u) { if (m[u])', 'okMapa'],
   ['marca vermelha so na coluna da disponibilidade', 'lib-sager-disp.js', '(todas[u] || []).some(', '[cD[u]].some(', 'okIns'],
   ['virgula decimal lida como milhar', 'lib-sager-disp.js', "const numBr = (s) => Number(String(s).replace(/\\./g, '').replace(',', '.'));", "const numBr = (s) => Number(String(s).replace(',', ''));", 'okPub'],
+  ['so a redacao da contestacao (o leitor ate 12/12/2026)', 'lib-sager-disp.js', 'MW(?:,\\s*marcado pelo ONS como dado insatisfat[oó]rio)?\\.\\s*Valor (?:proposto|informado) pelo', 'MW\\.\\s*Valor proposto pelo', 'okInsatisfatorio'],
   ['versao mais antiga do arquivo', 'gen-sager-disp.js', 'return v[v.length - 1].n;', 'return v[0].n;', 'okVersao'],
 ];
 for (const [rot, arq, de, para, chave] of PL) {

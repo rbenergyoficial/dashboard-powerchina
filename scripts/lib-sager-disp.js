@@ -22,7 +22,9 @@ const { entradas } = require('./lib-zip');
 
 const USINAS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const GRUPO_DISP = /^disponibilidade por usina/i, GRUPO_GER = /^gera[cç][aã]o verificada por usina/i;
-const RX_COM = /Valor no SAGER:\s*([\d.,]+)\s*MW\.\s*Valor proposto pelo agente:\s*([\d.,]+)\s*MW/i;
+/* o comentario da celula amarela: o valor do ONS e o do agente. Duas redacoes: a da contestacao ("Valor proposto") e a do dado que o
+   ONS marcou insatisfatorio ("..., marcado pelo ONS como dado insatisfatorio. Valor informado"); nas duas, 1 = publicado, 2 = do agente */
+const RX_COM = /Valor no SAGER:\s*([\d.,]+)\s*MW(?:,\s*marcado pelo ONS como dado insatisfat[oó]rio)?\.\s*Valor (?:proposto|informado) pelo agente:\s*([\d.,]+)\s*MW/i;
 
 const desfaz = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 const numBr = (s) => Number(String(s).replace(/\./g, '').replace(',', '.'));
