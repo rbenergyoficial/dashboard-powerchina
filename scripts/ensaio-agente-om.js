@@ -28,6 +28,9 @@ const GA = require('./gen-agente-om.js');
 const { guarda, ENTIDADES } = GA;
 /* a lib do portal_vivo, para os casos forjados do rendimento (LIBPV aponta outra versao: a do HEAD reprova o caso do meio) */
 const LV = require(process.env.LIBPV || './lib/portal-vivo.js');
+/* o consumo maximo do complexo num instante (medido, lib-teto-dia): o quanto a energia de uma usina pode CAIR de um horizonte ao outro */
+const { CONSUMO_MAX_MW } = require('./lib-teto-dia.js');
+const minDe = (h) => (+String(h).slice(0, 2)) * 60 + (+String(h).slice(3, 5));
 
 const BASE = process.env.BASE_DADOS || 'https://rbenergydata.blob.core.windows.net/dados/';
 function parse(buf) { return JSON.parse((buf[0] === 0x1f && buf[1] === 0x8b ? zlib.gunzipSync(buf) : buf).toString('utf8')); }
@@ -165,7 +168,11 @@ function julga(R, cont) {
           mau.push('tempo real: energia do ' + r.ufv + ' ate ' + a.energia_ate + ', antes da hora da usina ' + a.hora);
         const mesmo = ha == null || ha === T.rendimento.ate;
         if (mesmo) cont.rend_mesmo++; else cont.rend_atrasado++;
-        if (mesmo ? Math.abs(a.energia_hoje_mwh - r.mwh) > 0.05 + 0.005 + 1e-6 : r.mwh > a.energia_hoje_mwh + 0.1 + 1e-6)
+        /* atrasado, o rendimento cobre MENOS instantes: de dia fica abaixo do agora; de noite (o trafo consome) fica ACIMA, no maximo o
+           consumo do intervalo (07/12/2026 01:55: rendimento ate 00:40, agora ate 01:50, M2 0 contra -0,11 e M6 -0,1 contra -0,21; o
+           way2-recent ficou vermelho, PROMOVER agente-virada). O teto e o consumo maximo do complexo inteiro no intervalo. */
+        const gapH = mesmo ? 0 : Math.max(0, minDe(ha) - minDe(T.rendimento.ate)) / 60;
+        if (mesmo ? Math.abs(a.energia_hoje_mwh - r.mwh) > 0.05 + 0.005 + 1e-6 : r.mwh > a.energia_hoje_mwh + 0.1 + CONSUMO_MAX_MW * gapH + 1e-6)
           mau.push('tempo real: rendimento ' + r.ufv + ' ' + r.mwh + ' MWh contra ' + a.energia_hoje_mwh + ' do agora'
             + (mesmo ? '' : ' (ate ' + T.rendimento.ate + ' x ' + ha + ': o rendimento cobre menos instantes e passou do agora)'));
       }
@@ -333,8 +340,30 @@ function casosRendimento(R, falhas) {
    ['vazio as 02:00', { por_parque: {} }, '2026-11-06T05:00:00Z', false], ['vazio as 09:00', { por_parque: {} }, '2026-11-06T12:00:00Z', false],
    ['vazio sem hora', { por_parque: {} }, undefined, false], ['com leitura as 00:17', { instante: '00:10', por_parque: { Complexo: {} } }, '2026-11-06T03:17:00Z', false]]
     .forEach(([nome, m, g, pula]) => { if (!!viradaSemMust(m, g) !== pula) falhas.push('virada do dia, ' + nome + ': esperado ' + (pula ? 'pular' : 'recusar')); });
+  /* a virada do dia no GERADOR (soVirada): mantem o resumo anterior so com as duas marcas e so com as recusas da virada */
+  const VIR = ['agora: sem PPA', 'agora: sem M2', 'tempo real: rendimento de 0 usinas'];
+  const Rv = (g, n) => ({ gerado: g, tempo_real: { rendimento: { ate: '00:10', por_usina: Array.from({ length: n || 0 }, (_, i) => ({ ufv: 'M' + (i + 1) })) } } });
+  [['12/12/2026 00:15, o caso real', Rv('2026-12-12T03:15:10Z'), VIR, true],
+   ['07/12/2026 00:15, seis entidades fora', Rv('2026-12-07T03:15:00Z'), ['agora: sem PPA', 'agora: sem ML', 'agora: sem M1', 'agora: sem M3', 'agora: sem M5', 'agora: sem M7', 'tempo real: rendimento de 0 usinas'], true],
+   ['01:59', Rv('2026-12-12T04:59:00Z'), VIR, true], ['02:00', Rv('2026-12-12T05:00:00Z'), VIR, false], ['meio-dia', Rv('2026-12-12T15:00:00Z'), VIR, false],
+   ['00:15 com o rendimento cheio', Rv('2026-12-12T03:15:00Z', 9), ['agora: sem M2'], false],
+   ['00:15 sem o Complexo', Rv('2026-12-12T03:15:00Z'), ['agora: sem Complexo', 'tempo real: rendimento de 0 usinas'], false],
+   ['00:15 com outra recusa junto', Rv('2026-12-12T03:15:00Z'), VIR.concat(['mes em curso: sem M2']), false],
+   ['00:15 sem recusa nenhuma', Rv('2026-12-12T03:15:00Z'), [], false], ['gerado ilegivel', Rv('ontem'), VIR, false]]
+    .forEach(([nome, r, m, fica]) => { if (GA.soVirada(r, m) !== fica) falhas.push('virada no gerador, ' + nome + ': esperado ' + (fica ? 'manter o resumo anterior' : 'recusar')); });
   const R = await le('agente_om.json');
   const base = julga(R).concat(guarda(R).mau);
+  /* e o caso real do ensaio: 07/12/2026 01:55, rendimento ate 00:40 e agora ate 01:50, de noite (sobre o resumo publicado, so o
+     rendimento e o agora do M2 e do M6 trocados pelos do log) */
+  const noiteDe = (ateR, m2) => { const Y = copia(R);
+    Object.assign(Y.agora.por_entidade.M2, { energia_hoje_mwh: -0.11, hora: '01:50', energia_ate: '01:50' });
+    Object.assign(Y.agora.por_entidade.M6, { energia_hoje_mwh: -0.21, hora: '01:50', energia_ate: '01:50' });
+    Y.tempo_real.rendimento = { ate: ateR, por_usina: [{ ufv: 'M2', mwh: m2, mwh_por_mw: Math.round(1000 * m2 / 24.555) / 1000 }, { ufv: 'M6', mwh: -0.1, mwh_por_mw: -0.002 }] };
+    return julga(Y).filter((m) => /rendimento M[26] /.test(m)); };
+  const noite = noiteDe('00:40', 0);
+  if (noite.length) falhas.push('a noite de 07/12/2026 (rendimento atrasado acima do agora pelo consumo) devia passar: ' + noite[0]);
+  /* 0,51 acima do agora com 5 min de intervalo (folga 0,1 + 2,494 x 5 min = 0,31): reprova */
+  if (!noiteDe('01:45', 0.4).some((m) => /rendimento M2 .* passou do agora/.test(m))) falhas.push('rendimento 0,51 acima do agora em 5 min (acima de 0,1 + 0,21) devia reprovar');
   base.forEach((m) => falhas.push('PRODUTO: ' + m));
   console.log('  produto: ' + Object.keys(R.mes_em_curso.por_entidade).length + ' entidades no mes ' + R.mes_em_curso.lbl + ', '
     + R.meses_fechados.length + ' meses fechados, ano ate ' + R.ano.meses_fechados_ate + ', ' + (Buffer.byteLength(JSON.stringify(R)) / 1024).toFixed(1)
@@ -406,7 +435,9 @@ function casosRendimento(R, falhas) {
      um do outro e o plantio recusou o job. De madrugada todas estao em zero: ai o caso nao se aplica, e o ensaio diz por que */
   /* rendimento contra o agora (PROMOVER ensaio-par-extremo): no mesmo horizonte tem de ser igual; atrasado, nao pode passar */
   const infla = (Y, mesmo) => { const T = Y.tempo_real.rendimento, r = T.por_usina.find((x) => x.ufv === 'M5'), a = Y.agora.por_entidade.M5;
-    if (!r || !a || !T.ate) return false; a.hora = mesmo ? T.ate : '23:59'; a.energia_ate = a.hora;
+    /* atrasado: UM passo de 5 min depois do rendimento, para a folga do consumo (2,494 MW x 5 min = 0,21) ficar muito abaixo dos +2 MWh */
+    const um = Math.min(minDe(T.ate) + 5, 23 * 60 + 59), hm = String(Math.floor(um / 60)).padStart(2, '0') + ':' + String(um % 60).padStart(2, '0');
+    if (!r || !a || !T.ate) return false; a.hora = mesmo ? T.ate : hm; a.energia_ate = a.hora;
     r.mwh = Math.round((a.energia_hoje_mwh + 2) * 10) / 10; r.mwh_por_mw = Math.round(1000 * r.mwh / 49.11) / 1000; return true; };
   /* de madrugada a energia do dia e NEGATIVA (consumo do trafo): o numero da mensagem aceita o sinal (06/10/2026, 41 runs
      vermelhas das 02:25 as 05:40 com o detector certo e "reprovou pelo motivo errado" so porque [\d.]+ nao casa "-0.1") */

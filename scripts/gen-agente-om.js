@@ -397,6 +397,24 @@ async function grava(R) {
     blobContentType: 'application/json; charset=utf-8', blobCacheControl: 'public, max-age=60' } });
 }
 
+/* 🔴 A VIRADA DO DIA NAO E DEFEITO DO RESUMO (PROMOVER agente-virada, 12/12/2026). Logo depois da meia-noite o ao vivo do dia
+   novo ainda nao tem leitura de todos os circuitos: a usina sem nenhuma leitura de hoje fica fora dos `kpis` (e o grupo dela
+   junto) e o rendimento, que vai ate o ultimo instante comum aos 22 circuitos, sai vazio. A guarda recusava o resumo e o
+   way2-recent ficava vermelho (07/12 00:15: "agora: sem PPA, ML, M1, M3, M5, M7", "rendimento de 0 usinas"; 12/12 00:15:
+   "agora: sem PPA, M2"; na rodada seguinte o dia ja tinha leitura e passava). Publicar o resumo pela metade derrubaria as
+   somas de capacidade que o ensaio confere; o resumo anterior (o das 23:55, com o seu `gerado`) e o que o assistente deve ler
+   nesses minutos. So vale com as DUAS marcas da virada: gerado antes das 02:00 de Brasilia (a mesma janela do MUST no ensaio) e
+   o rendimento vazio; e so se TODA recusa for dessas duas (usina ou grupo fora do agora, nunca o Complexo; rendimento de 0
+   usinas). Qualquer outra, ou fora da janela, recusa como sempre. */
+const JANELA_VIRADA_MIN = 120;
+function soVirada(R, mau) {
+  const ms = Date.parse(R && R.gerado); if (!Number.isFinite(ms)) return false;
+  const d = new Date(ms - 3 * 3600000);
+  if (d.getUTCHours() * 60 + d.getUTCMinutes() >= JANELA_VIRADA_MIN) return false;
+  const T = R.tempo_real; if (!T || !T.rendimento || (T.rendimento.por_usina || []).length) return false;
+  return mau.length > 0 && mau.every((m) => m === 'tempo real: rendimento de 0 usinas' || (/^agora: sem \S+$/.test(m) && m !== 'agora: sem Complexo'));
+}
+
 async function main() {
   const [V, X, P, MU, F, AT, PD, IS, TD, OL, PR, PU, SD] = await Promise.all(['portal_vivo.json', 'executivo.json', 'ppc_restricao.json', 'must_5min.json',
     'fontes_saude.json', 'portal_ativos.json', 'perdas_diario.json', 'inv_scada.json', 'trafo_diario.json', 'oleo.json', 'pr.json', 'pr_ufv.json',
@@ -406,11 +424,15 @@ async function main() {
   R.ativos = montaAtivos(AT, PD, IS, TD, OL, SD);
   R.desempenho = montaDesempenho(PR, PU, X);
   const { mau, kb } = guarda(R);
+  if (mau.length && soVirada(R, mau)) {
+    console.log('::notice::agente_om: virada do dia, o ao vivo de hoje ainda sem todas as usinas; o resumo anterior fica\n  ' + mau.join('\n  '));
+    return;
+  }
   if (mau.length) { console.error('agente_om: NAO gravado\n  ' + mau.join('\n  ')); process.exit(1); }
   await grava(R);
   console.log('agente_om: ' + kb.toFixed(1) + ' KB · agora ' + R.agora.hora + ' · mes ' + R.mes_em_curso.lbl
     + ' · fechados ' + R.meses_fechados.map((m) => m.lbl).join(', ') + ' · ano ' + R.ano.ano + ' ate ' + R.ano.meses_fechados_ate);
 }
 
-module.exports = { monta, montaTempoReal, montaAtivos, montaDesempenho, guarda, ENTIDADES, MESES_FECHADOS, DIAS_CORTE };
+module.exports = { monta, montaTempoReal, montaAtivos, montaDesempenho, guarda, soVirada, ENTIDADES, MESES_FECHADOS, DIAS_CORTE };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
