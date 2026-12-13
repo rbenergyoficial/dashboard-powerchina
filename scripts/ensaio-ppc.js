@@ -464,6 +464,10 @@ casos.push({ nome: 'F · a isencao do dia corrente', espera: 'linha_ilegivel',
     /* uma linha no ULTIMO dia fechado (o anterior a hoje) e outra no dia de HOJE. Sem evento de
        hoje no registro, entra um evento de hoje em plena, que fica fora do trecho auditado
        (o operador so publica o dia seguinte) e so serve para datar a linha. */
+    /* premissa: o que este caso monta nao muda a data de nenhum defeito que ja estava no registro (a data e a da ultima linha
+       LEGIVEL acima, como na auditoria); so as duas linhas plantadas podem acender alguma coisa */
+    const dataDe = (linha) => { let d = null; for (const e of j.eventos) if (e.linha != null && e.linha <= linha && (d == null || e.linha > d.l)) d = { l: e.linha, dia: e.dia }; return d && d.dia; };
+    const antesF = (j.defeitos || []).filter((d) => d.linha != null).map((d) => [d, dataDe(d.linha)]);
     const dias = [...new Set(j.eventos.map((e) => e.dia))].sort();
     const fechados = dias.filter((d) => d < HOJE && d >= DE);
     const ultFechado = fechados[fechados.length - 1];
@@ -475,7 +479,11 @@ casos.push({ nome: 'F · a isencao do dia corrente', espera: 'linha_ilegivel',
       const fimOns = [...onsLim.keys()].sort().pop().slice(0, 10);
       if (dias[dias.length - 1] < fimOns) comHoje = false;
       else {
-        const maxL = Math.max(...j.eventos.filter((e) => e.linha != null).map((e) => e.linha));
+        /* 🔴 depois de TODA linha do arquivo, nao so dos eventos: o registro tem linhas ilegiveis depois do ultimo evento (ate a
+           1.048.576, a ultima do Excel). Com o evento falso no meio delas, a auditoria as datava hoje e as tirava do alarme, e o
+           caso reprovava pelo estado da planilha ("cresceu 0", "cresceu -8": ons-consolidado vermelho de 03 a 12/12/2026). */
+        const maxL = Math.max(...j.eventos.filter((e) => e.linha != null).map((e) => e.linha),
+          ...(j.defeitos || []).filter((d) => d.linha != null).map((d) => d.linha));
         j.eventos.push({ dia: HOJE, min: 360, ts: HOJE + ' 06:00', ms: P.msDe(HOJE, 360), pot: P.PLENA, restr: 0,
           motivo: '', motivo_cod: '', linha: maxL + 1 });
       }
@@ -483,10 +491,13 @@ casos.push({ nome: 'F · a isencao do dia corrente', espera: 'linha_ilegivel',
     const fechada = insereLinhas(j, ultimaLinha(j, ultFechado), [{ tipo: 'hora_ilegivel', valor: '' }])[0];
     const deHoje = comHoje ? insereLinhas(j, ultimaLinha(j, HOJE), [{ tipo: 'hora_ilegivel', valor: '' }])[0] : null;
     if (!comHoje) console.log('  ⚠️  F · o registro termina antes do operador e nao tem evento de hoje: so a metade do dia fechado e julgada');
-    plantadasF = { ultFechado, fechada, deHoje };
+    const redatados = antesF.filter(([d, dia]) => dataDe(d.linha) !== dia);
+    plantadasF = { ultFechado, fechada, deHoje, redatados: redatados.map(([d, dia]) => 'linha ' + d.linha + ' de ' + dia + ' para ' + dataDe(d.linha)) };
     return j;
   },
   julga: (rel) => {
+    if (plantadasF.redatados.length) return 'o caso mudou a data de ' + plantadasF.redatados.length + ' defeito(s) real(is) do registro ('
+      + plantadasF.redatados.slice(0, 3).join('; ') + '): o evento de hoje entrou antes de linhas que ja existiam';
     const ganho = nDe(rel, 'linha_ilegivel') - nDe(A.rel, 'linha_ilegivel');
     const ganhoAviso = nAviso(rel, 'linha_ilegivel_dia_corrente') - nAviso(A.rel, 'linha_ilegivel_dia_corrente');
     const f = (rel.defeitos || []).find((d) => d.linha === plantadasF.fechada.linha);
