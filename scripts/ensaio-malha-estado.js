@@ -152,7 +152,7 @@ const okG = (idade, prazo) => ({ st: 'ok', idade_min: idade, prazo_min: prazo, m
  *   operador nacional: 20/10 03:00 -> ons 18:17 (2357 + 120 = 2477); via executivo: 19:13 (2413 + 60 = 2473)
  *   dia do medidor: way2-hist 03:30 (1470 + 120 = 1590); o assistente do dia: way2-hist 03:30 -> o proprio 03:30, R2 08:23 -> + 120
  *   perfil: E 14:30 -> 15:00 + 16 = 15:16 -> executivo 16:13 (103; + 60 = 163)
- *   operador (sager): 20/10 03:00 -> 07:47 (1727; R2 13:47 -> + 120 = 1847) · registro de trocas: fixo 30 d = 43200 */
+ *   SAGER: 20/10 03:00 + o envio das 04:00 de D+2 (1680) = 21/10 07:00 -> 07:47 (3167; R2 13:47 -> + 120 = 3287) · registro de trocas: fixo 30 d = 43200 */
 const FIX = {
   medidor_5min: [{ inicio: '2026-10-18', fim: '2026-10-19', dados: [] }, false, { st: 'ok', idade_min: 4, prazo_min: 10, medida: 'gravacao', ate: null }],
   /* o conteudo (dia 17, 2190/2477 = 0,88) perde para a gravacao (1800/1560 = 1,15): vale a gravacao */
@@ -184,7 +184,7 @@ const FIX = {
   inversores_registro: [{ fontes: { substituicoes_planilha_em: '2026-10-15T12:00:00.000Z' } }, false, okC(5970, 43200, '2026-10-15T12:00:00Z')],
   ativos: [{ fontes: { substituicoes_planilha_em: '2026-10-15T12:00:00.000Z' } }, true, okC(5970, 43200, '2026-10-15T12:00:00Z')],
   registro_mesa: [{ dias: [{ dia: '2026-10-19' }] }, true, okG(5, 120)],
-  sager_disp: [{ serie: [{ t: '2026-10-18T23:30' }] }, true, okC(750, 1847, FIM_D1)],
+  sager_disp: [{ serie: [{ t: '2026-10-18T23:30' }] }, true, okC(750, 3287, FIM_D1)],
   logger_saude: [{ usina_dia: [{ d: D1 }] }, true, okC(750, 2177, FIM_D1)],
   logger_disp: [{ serie: [{ dia: D1 }] }, true, okC(750, 2177, FIM_D1)],
   supervisorio: [{ ultimo_dia: D1 }, true, okC(750, 2070, FIM_D1)],
@@ -793,7 +793,7 @@ async function processos() {
   const CONG = { trafo_dia: { corpo: { serie: [{ dia: '2026-10-13' }, { dia: '2026-10-14' }] } }, sager_disp: { corpo: { serie: [{ t: '2026-10-14T23:30' }] } },
     supervisorio: { corpo: { ultimo_dia: '2026-10-14' } } };
   const fa14 = (prazo) => ({ st: 'fa', idade_min: 6510, prazo_min: prazo, medida: 'conteudo', ate: '2026-10-15T03:00:00Z', gravado: MOD5Z });
-  const ESP_CONG = Object.assign({}, ESP_VERDE, { trafo_dia: fa14(1466), sager_disp: fa14(1847), supervisorio: fa14(2070) });   // trafo_dia: o dia do medidor na intradia (24h11 + 15)
+  const ESP_CONG = Object.assign({}, ESP_VERDE, { trafo_dia: fa14(1466), sager_disp: Object.assign(fa14(3287), { st: 'at' }), supervisorio: fa14(2070) });   // trafo_dia: o dia do medidor na intradia (24h11 + 15); o SAGER (prazo de 2 dias) fica at: 6510 <= 2 x 3287
   /* o plantio nao e vazio: pela gravacao (a regra antiga), os tres congelados estariam no prazo */
   const velho = ['trafo_dia', 'sager_disp', 'supervisorio'].map((id) => { const f = G.FONTES.find((x) => x.id === id); return G.estadoFrescor((AGORA_MS - dadosDe(CONG)[f.blob].mod) / 60000, G.prazoDe(AG_FIX, f.wf)); });
   ok(velho.every((s) => s === 'ok') && ['trafo_dia', 'sager_disp', 'supervisorio'].every((id) => dadosDe(CONG)[BLOB[id]].mod === MOD5),
@@ -972,6 +972,7 @@ async function processos() {
     ['proc: vermelho em 1 das 2 com arquivo ausente vira fa', [['    if (fora && v === e.runs.length) parados++;', '    if (fora) parados++;']], PRINCIPAL, chkPrincipal],
     /* malha-frescor-conteudo: o frescor volta a ser so a gravacao; conteudo ilegivel cai na gravacao; a pior medida nao vence; a saida
      * anterior reaproveitada com outra gravacao ou de outro dia; 403 na saida anterior como ausencia; o arquivo grande baixado */
+    ['conteudo: o SAGER sem o envio das 04:00 de D+2 (prazo de 30 h 47)', [["CDIA(lerMeiaHora('serie', 't'), [{ min: SAGER_ENVIO_MIN }])", "CDIA(lerMeiaHora('serie', 't'))"]], PRINCIPAL, chkPrincipal],
     ['conteudo: so a gravacao (a regra antiga)', [['    if (!f.conteudo) return Object.assign(base, {', '    if (true) return Object.assign(base, {']],
       MC('congelado em 14/10, regravado hoje'), SO_CONGELADOS],
     ['conteudo: ilegivel vira a gravacao', [['    if (E == null) { conta.ilegiveis.push(f.id);', '    if (E == null) E = tG;\n    if (E == null) { conta.ilegiveis.push(f.id);']],

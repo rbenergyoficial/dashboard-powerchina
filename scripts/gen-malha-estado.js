@@ -90,11 +90,16 @@ const DIA_MIN = 1440;
  *   · PONTE_MIN: o dia D da usina (logger dos inversores, datalogger das estacoes, export do supervisorio) so sai da VM pela
  *     ponte, que o agendador liga as 05:55 de Brasilia de D+1 (`PONTE_LIGA_BRT`; contrato da malha, etapa `ponte`);
  *   · o operador nacional publica o dia D em D+1, e o consolidado o le na execucao da agenda (`ons-consolidado.yml`);
- *   · o dia fechado do medidor sai do historico da madrugada (`way2-hist.yml`).
+ *   · o dia fechado do medidor sai do historico da madrugada (`way2-hist.yml`);
+ *   · SAGER_ENVIO_MIN: o dia D do SAGER chega ao cofre no envio das 04:00 de D+2 do computador da usina (o Relatorio Geral do dia D
+ *     sai em D+1 pela pasta da Iqony e entra no historico; `gen-sager-disp.js`, "o computador da usina envia todo dia as 04:00").
+ *     Medido em 12/12/2026 pelas versoes do historico no cofre (30/11 a 10/12): o dia chegou entre 04:22 e 16:28 de D+2; com a pasta
+ *     da Iqony fechada (04/12 e 07/12), dias chegaram em D+3 ou D+4 e ficam at/fa, que e o atraso de verdade.
  * FOLGA_MAX_MIN: a folga de uma execucao, limitada a 2 h, como os 26 h do diario no contrato. */
 const WAY2_LAT_MIN = 16;
 const PONTE_MIN = PONTE_LIGA_BRT.h * 60 + PONTE_LIGA_BRT.m;
 const FOLGA_MAX_MIN = 120;
+const SAGER_ENVIO_MIN = DIA_MIN + 4 * 60;
 /* 'AAAA-MM-DD[T ]HH:MM[:SS][.mmm][fuso]': sem fuso = Brasilia (como os geradores gravam); com fuso, o dele */
 function instante(s) {
   if (typeof s !== 'string') return null;
@@ -182,7 +187,7 @@ const FONTES = [
   /* registro de eventos da mesa: hora sem evento nao e dado velho; fica pela gravacao */
   { id: 'registro_mesa', etapa: 'pub', blob: 'ppc_restricao.json', wf: ['ppc.yml'], conteudo: null },
   /* o arquivo do operador chega sem agenda declarada: o dia seguinte conta da propria agenda do workflow */
-  { id: 'sager_disp', etapa: 'pub', blob: 'sager_disp_30min.json', wf: ['sager-disp.yml'], conteudo: CDIA(lerMeiaHora('serie', 't')) },
+  { id: 'sager_disp', etapa: 'pub', blob: 'sager_disp_30min.json', wf: ['sager-disp.yml'], conteudo: CDIA(lerMeiaHora('serie', 't'), [{ min: SAGER_ENVIO_MIN }]) },
   { id: 'logger_saude', etapa: 'pub', blob: 'sg_saude.json', wf: ['sungrow.yml'], conteudo: CDIA(lerDia('usina_dia', 'd'), PONTE) },
   { id: 'logger_disp', etapa: 'pub', blob: 'sg_disp_dia.json', wf: ['sungrow.yml'], conteudo: CDIA(lerDia('serie', 'dia'), PONTE) },
   { id: 'supervisorio', etapa: 'pub', blob: 'portal_scada.json', wf: ['scada.yml'], conteudo: CDIA((j) => fimDoDia(j.ultimo_dia), PONTE) },
