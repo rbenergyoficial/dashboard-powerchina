@@ -64,7 +64,7 @@
   "0 23 * * * *"
  ],
  "relatorio-desempenho.yml": [
-  "0 51 10,16,22 * * *"
+  "0 51 4,9-22 * * *"
  ],
  "render-paineis.yml": [
   "0 10 0,16 * * *"

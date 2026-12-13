@@ -6,7 +6,8 @@
  * Entrada ausente = erro: sem todas elas a rodada nao publica e o produto anterior continua valendo. */
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
-const ENTRADAS = ['executivo.json', 'pr.json', 'pr_ufv.json', 'sg_disp_dia.json', 'must_diario.json', 'inversores.json'];
+const ENTRADAS = ['executivo.json', 'pr.json', 'pr_ufv.json', 'sg_disp_dia.json', 'must_diario.json', 'inversores.json',
+  'perdas_diario.json', 'trafo_diario.json', 'trafo_5min.json', 'ons_restricao_all.json'];   // as quatro ultimas: abas do mes em curso
 const BASE = 'relatorio_desempenho_base.json', SAIDA = 'relatorio_desempenho.json';
 const solta = (b) => (b.length > 1 && b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 

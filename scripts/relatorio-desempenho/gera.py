@@ -36,14 +36,22 @@ def gera(le, agora=None):
     ca = str(ex.get('conjunto_ate') or ''); ONS = ca[:10]
     if ca[11:16] != '23:30' and ONS: ONS = (dt.date.fromisoformat(ONS) - dt.timedelta(days=1)).isoformat()      # ultimo dia do operador inteiro
     # ------------------------------------------------ dias completos depois do ultimo documento, sem buraco
-    fim = dt.date(int(ULT[:4]), int(ULT[5:]), nd(ULT)); d = fim + dt.timedelta(days=1); DV = collections.OrderedDict(); ATE = med = None; segue = True
+    fim = dt.date(int(ULT[:4]), int(ULT[5:]), nd(ULT)); d = fim + dt.timedelta(days=1); DV = collections.OrderedDict(); ATE = med = AO = None; segue = True
     tem = lambda k: k <= ONS and all(co.get((u, k)) and co[(u, k)].get('cortado_mwh') is not None and co[(u, k)].get('potencial_mwh') is not None for u in U)
     while d.isoformat() < HOJE:
         k = d.isoformat(); d += dt.timedelta(days=1)
         if any(sd.get((e, k)) is None for e in ENT): break
-        med = k; segue = segue and tem(k)
-        if segue: DV.setdefault(k[:7], []).append(k); ATE = k
-    atraso = (dt.date.fromisoformat(med) - (dt.date.fromisoformat(ATE) if ATE else fim)).days if med else 0
+        med = k; segue = segue and tem(k); DV.setdefault(k[:7], []).append(k); ATE = k
+        if segue: AO = k
+    atraso = (dt.date.fromisoformat(med) - dt.date.fromisoformat(AO or ONS)).days if med and (AO or ONS) else 0
+    noONS = lambda k: AO is not None and k <= AO
+    for m in (B.get('hist') or {}):
+        if m not in B['meses']: raise Falha('historico de mes sem documento: ' + m)
+    HV = {}      # abas ONS, Perdas e Ativos do mes em curso, cada grandeza ate a sua fonte (SAGER e documentos esperam o documento do mes)
+    if DV:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import vivo_mes
+        try: HV = {list(DV)[-1]: vivo_mes.mes(le, list(DV)[-1], ATE, AO, HOJE, G)}
+        except vivo_mes.Falta as e: raise Falha('historico do mes em curso: %s' % e)
     VIVOS = list(DV); MESES = B['meses'] + VIVOS; vale = lambda k: k[:7] in DV and k <= ATE
     Bm = {e: dict(B['mensal'][e]) for e in ENT}
     for e in ENT:
@@ -51,19 +59,21 @@ def gera(le, agora=None):
             if (e, m) not in su: raise Falha('sem a linha do mes %s para %s' % (m, e))
             fr = len(ds) / nd(m); s = su[(e, m)]
             # o total publicado do mes cobre exatamente estes dias? (mes inteiro, ou operador parado as 23:30 do mesmo dia)
-            bate = ds[-1] == '%s-%02d' % (m, nd(m)) or (ds[-1] == ca[:10] and ca[11:16] == '23:30')
+            dO = [k for k in ds if noONS(k)]; fo = len(dO) / nd(m)
+            bate = bool(dO) and (dO[-1] == '%s-%02d' % (m, nd(m)) or (dO[-1] == ca[:10] and ca[11:16] == '23:30'))      # o total publicado cobre os dias do operador
             o = dict(entregue=round(sum(sd[(e, k)] for k in ds), 2), meta=round(s['meta_mwh'] * fr, 2), horas=24 * len(ds), p50=None, hr=None,
-                     imp=round(sum(co[(u, k)]['cortado_mwh'] for u in MEMB[e] for k in ds), 2), poss=round(sum(co[(u, k)]['potencial_mwh'] for u in MEMB[e] for k in ds), 2))
+                     imp=round(sum(co[(u, k)]['cortado_mwh'] for u in MEMB[e] for k in dO), 2) if dO else None, poss=round(sum(co[(u, k)]['potencial_mwh'] for u in MEMB[e] for k in dO), 2) if dO else None,
+                     e_ons=round(sum(sd[(e, k)] for k in dO), 2), h_ons=24 * len(dO))
             if e == 'Complexo':
-                o['p50'] = round(B['p50_mes'][str(int(m[5:]))] * fr, 2)
-                o['hr'] = s['horas_restricao'] if bate else None
+                o['p50'] = round(B['p50_mes'][str(int(m[5:]))] * fr, 2); o['p50_ons'] = round(B['p50_mes'][str(int(m[5:]))] * fo, 2)
+                o['hr'] = s['horas_restricao'] if bate else (sum(x or 0 for x in HV[m]['ons']['horas']) if m in HV and dO else None)
             if bate: perto(o['poss'], s['potencial_mwh'], 1.5, 'possivel dos dias x mes publicado', e, m)
             Bm[e][m] = o
     if DV:
         tr = collections.Counter()
         for x in le('inversores.json')['p1']['fatos']:
             k = x.get('troca') or x.get('data') or ''
-            if vale(k): tr[(x['parque'], k[:7])] += 1
+            if k[:7] in DV and k <= HOJE: tr[(x['parque'], k[:7])] += 1
         mu = collections.defaultdict(list)
         for z in le('must_diario.json')['serie']:
             if not z.get('parcial') and z.get('pct_must') is not None and vale(z['dia']): mu[(z['parque'], z['dia'][:7])].append([z['pct_must'], z['dia']])
@@ -73,9 +83,9 @@ def gera(le, agora=None):
             for x in (prc['dias'] if e == 'Complexo' else pru[e]['dias']):
                 if not vale(x['dia']): continue
                 k = a[x['dia'][:7]]; den = B['p_cc_mwp'] * x['h_kwh_m2'] if e == 'Complexo' and x.get('h_kwh_m2') is not None else x.get('den_mwh')
-                im = sum(co[(u, x['dia'])]['cortado_mwh'] for u in MEMB[e])
+                im = sum(co[(u, x['dia'])]['cortado_mwh'] for u in MEMB[e]) if noONS(x['dia']) else None
                 if x.get('pr_pct') is not None: k[0] += x['inj_mwh']; k[1] += den; k[4] += 1
-                if x.get('pr_corrigido_pct') is not None: k[2] += x['inj_mwh'] + (im if e == 'Complexo' else x['impedida_mwh']); k[3] += den; k[5] += 1
+                if x.get('pr_corrigido_pct') is not None and im is not None: k[2] += x['inj_mwh'] + (im if e == 'Complexo' else x['impedida_mwh']); k[3] += den; k[5] += 1
             for x in sg:
                 if not vale(x['dia']): continue
                 if e == 'Complexo': v = x.get('CX_disp_sol_pct')
@@ -102,6 +112,7 @@ def gera(le, agora=None):
 
     def agrega(e, ms):
         b = [Bm[e][m] for m in ms]; f = {}
+        eo = sum(x.get('e_ons', x['entregue']) for x in b); ho = sum(x.get('h_ons', x['horas']) for x in b)
         S = lambda k: sum(x[k] for x in b) if all(x[k] is not None for x in b) else None
         # a razao do vazio: antes do inicio da serie (texto proprio) ou dia sem registro no mes em curso (texto neutro)
         rz = lambda k, cod: cod if any(not x[k] for x, m in zip(b, ms) if m not in DV) else 'f_must'
@@ -110,15 +121,16 @@ def gera(le, agora=None):
         if o['imp'] is None: f['imp'] = f['corte'] = 'f_corte'
         elif o['poss'] is None: f['corte'] = 'f_poss'
         if ms[0] >= '2025-12':
-            o['gf'] = GF[e] * o['horas']; o['e_gf'] = pc(o['entregue'], o['gf']); o['at_gf'] = pc(o['entregue'] + o['imp'], o['gf']) if o['imp'] is not None else None
+            o['gf'] = GF[e] * o['horas']; o['e_gf'] = pc(o['entregue'], o['gf']); o['at_gf'] = pc(eo + o['imp'], GF[e] * ho) if o['imp'] is not None else None
             if o['at_gf'] is None: f['at_gf'] = 'f_corte'
         else:
             o['gf'] = o['e_gf'] = o['at_gf'] = None; f['gf'] = f['e_gf'] = f['at_gf'] = 'f_gf'
         if e == 'Complexo':
             o['hr'] = S('hr'); o['p50'] = S('p50'); o['e_p50'] = pc(o['entregue'], o['p50'])
+            po = sum(x.get('p50_ons', x['p50']) for x in b) if o['p50'] is not None else None
             if o['p50'] is None: f['p50'] = f['e_p50'] = f['ei_p50'] = f['demais'] = 'f_p50'; o['ei_p50'] = o['demais'] = None
             elif o['imp'] is None: f['ei_p50'] = f['demais'] = 'f_corte'; o['ei_p50'] = o['demais'] = None
-            else: o['ei_p50'] = pc(o['entregue'] + o['imp'], o['p50']); o['demais'] = o['p50'] - o['imp'] - o['entregue']
+            else: o['ei_p50'] = pc(eo + o['imp'], po); o['demais'] = po - o['imp'] - eo
         for k, cod in (('pr', 'f_pr'), ('prc', 'f_prc')):
             if all(x[k] for x in b): o[k] = 100 * sum(x[k][0] for x in b) / sum(x[k][1] for x in b)
             else: o[k] = None; f[k] = rz(k, cod)
@@ -127,6 +139,7 @@ def gera(le, agora=None):
         if e in G: o['must'] = None; f['must'] = 'f_mustg'
         elif all(x['must'] for x in b): mx = max(x['must'] for x in b); o['must'] = mx[0]; o['must_dia'] = mx[1]
         else: o['must'] = None; f['must'] = 'f_must'
+        if eo != o['entregue'] and o['imp'] is not None: o['e_ons'] = eo; o['h_ons'] = ho      # periodo em que a impedida para antes da energia
         r = {k: (v if isinstance(v, (str, int)) else r4(v)) for k, v in o.items()}; r['f'] = f
         return r
 
@@ -163,7 +176,7 @@ def gera(le, agora=None):
                 for g in G: perto(sum(v[u][k] for u in G[g]), v[g][k], tol, 'usinas x contrato', i, g, k)
         for e in ENT:
             for k in ('entregue', 'meta', 'imp', 'poss', 'trocas', 'hr', 'p50'):
-                if v[e].get(k) is not None: perto(sum(P[m]['v'][e][k] for m in P[i]['meses']), v[e][k], 0.01, 'meses x periodo', i, e, k)
+                if v[e].get(k) is not None and all(P[m]['v'][e].get(k) is not None for m in P[i]['meses']): perto(sum(P[m]['v'][e][k] for m in P[i]['meses']), v[e][k], 0.01, 'meses x periodo', i, e, k)
             for k, hi in (('ating', 400), ('corte', 100), ('pr', 110), ('prc', 110), ('disp', 100.001), ('fc', 100)):
                 x = v[e].get(k); nf[0] += 1
                 if x is not None and not 0 <= x <= hi: raise Falha('fora da faixa fisica: %s %s %s = %s' % (i, e, k, x))
@@ -172,20 +185,24 @@ def gera(le, agora=None):
         if i not in P or P[i]['v'] != esp: raise Falha('periodo emitido mudou: ' + i)
     DIA = dict(B['dia'])
     for m, ds in DV.items():
-        g = {e: [round(sd[(e, k)], 2) for k in ds] for e in ENT}; im = {u: [round(co[(u, k)]['cortado_mwh'], 2) for k in ds] for u in U}
-        for e in ('Complexo', 'PPA', 'ML'): im[e] = [round(sum(im[u][j] for u in MEMB[e]), 2) for j in range(len(ds))]
+        g = {e: [round(sd[(e, k)], 2) for k in ds] for e in ENT}; im = {u: [round(co[(u, k)]['cortado_mwh'], 2) if noONS(k) else None for k in ds] for u in U}
+        for e in ('Complexo', 'PPA', 'ML'): im[e] = [round(sum(im[u][j] for u in MEMB[e]), 2) if noONS(ds[j]) else None for j in range(len(ds))]
         for j, k in enumerate(ds): perto(sum(g[u][j] for u in U), g['Complexo'][j], 0.3, 'dia: usinas x Complexo', k)
         DIA[m] = dict(g=g, i=im)
     # ------------------------------------------------ historico por mes fechado (perdas, ONS, ativos, documentos): vem da base; o periodo soma os meses que tem o dado
-    H, HP = B.get('hist') or {}, collections.OrderedDict()
+    H, HP = dict(B.get('hist') or {}), collections.OrderedDict()
+    for m, h in HV.items():
+        iv = [DIA[m]['i']['Complexo'][j] if j < len(DIA[m]['i']['Complexo']) else None for j in range(nd(m))]
+        h['ons']['impedida'] = iv if any(x is not None for x in iv) else None
+        H[m] = h
     for m, h in H.items():
-        if m not in B['meses']: raise Falha('historico de mes sem documento: ' + m)
-        C = B['mensal']['Complexo'][m]; o = h['ons']; L = h['trocas']['lista']
-        for u in U: perto(sum(1 for x in L if x[2] == u), B['mensal'][u][m]['trocas'], 0, 'historico: trocas', m, u)
-        for e, x in h['must'].items(): perto(max(x['d']), B['mensal'][e][m]['must'][0], 0.006, 'historico: demanda maxima', m, e)
-        if o['impedida']: perto(sum(o['impedida']), C['imp'], 0.5, 'historico: impedida por dia x mes', m)
+        BM = Bm if m in HV else B['mensal']; C = BM['Complexo'][m]; o = h['ons']; L = h['trocas']['lista']
+        for u in U: perto(sum(1 for x in L if x[2] == u), BM[u][m]['trocas'], 0, 'historico: trocas', m, u)
+        for e, x in h['must'].items(): perto(max(y for y in x['d'] if y is not None), BM[e][m]['must'][0], 0.006, 'historico: demanda maxima', m, e)
+        C = Bm['Complexo'][m] if m in HV else C
+        if o['impedida']: perto(sum(x or 0 for x in o['impedida']), C['imp'], 0.5, 'historico: impedida por dia x mes', m)
         if o['horas']: perto(sum(x or 0 for x in o['horas']), C['hr'], 0.01, 'historico: horas por dia x mes', m)
-        perto(sum(h['docs']['por_tipo'].values()), h['docs']['n'], 0, 'historico: documentos por tipo', m)
+        if h['docs'] is not None: perto(sum(h['docs']['por_tipo'].values()), h['docs']['n'], 0, 'historico: documentos por tipo', m)
     for i in ids:
         ms = [m for m in P[i]['meses'] if m in H]; o = {}
         if not ms: continue
@@ -198,16 +215,24 @@ def gera(le, agora=None):
                 o['perdas'][e] = w
         tr_ = collections.Counter((x[2], x[3]) for m in ms for x in H[m]['trocas']['lista']); md_ = collections.Counter(x[3] for m in ms for x in H[m]['trocas']['lista'])
         o['trocas'] = dict(n=sum(md_.values()), termicas=sum(H[m]['trocas']['termicas'] for m in ms), por_modo=dict(sorted(md_.items(), key=lambda kv: (-kv[1], kv[0]))), modo_us={u: {k: tr_[(u, k)] for k in md_ if tr_[(u, k)]} for u in U})
-        o['trafo'] = {t: max((H[m]['trafo'][t] for m in ms), key=lambda x: x['carga']) for t in H[ms[0]]['trafo']}
+        o['trafo'] = {t: max((H[m]['trafo'][t] for m in ms), key=lambda x: -1 if x['carga'] is None else x['carga']) for t in H[ms[0]]['trafo']}
         mo = collections.Counter()
         for m in ms:
             for x in H[m]['ons']['motivos']: mo[x['k']] += x['h']
         o['motivos'] = [dict(k=k, h=v, parte_h=round(pc(v, sum(mo.values())), 4)) for k, v in sorted(mo.items(), key=lambda kv: (-kv[1], kv[0]))]; o['dias_restr'] = sum(H[m]['ons']['dias_restr'] for m in ms)
         dc = collections.Counter()
-        for m in ms: dc.update(H[m]['docs']['por_tipo'])
-        o['docs'] = dict(n=sum(dc.values()), por_tipo=dict(sorted(dc.items(), key=lambda kv: (-kv[1], kv[0]))))
+        md = [m for m in ms if H[m]['docs'] is not None]
+        for m in md: dc.update(H[m]['docs']['por_tipo'])
+        o['docs'] = dict(n=sum(dc.values()), por_tipo=dict(sorted(dc.items(), key=lambda kv: (-kv[1], kv[0])))) if md else None; o['docs_meses'] = md
         HP[i] = o
     vivo = dict(mes=VIVOS[-1] if VIVOS else None, ate=ATE, dias=len(DV[VIVOS[-1]]) if VIVOS else 0, ons_ate=ONS, med_ate=med, atraso=atraso, atualizado=ex['atualizado'])
+    hj = {x['ufv']: x for x in ex['serie_dia_ufv'] if x['dia'] == HOJE and x.get('parcial') and x.get('liq_mwh') is not None}
+    vivo['hoje'] = dict(dia=HOJE, ate=hj['Complexo'].get('liq_corte') or hj['Complexo'].get('ate'), g={e: round(hj[e]['liq_mwh'], 2) for e in ENT if e in hj}) if 'Complexo' in hj and HOJE[:7] in DV else None
+    if vivo['hoje']: perto(sum(vivo['hoje']['g'].get(u, 0) for u in U), vivo['hoje']['g']['Complexo'], 0.3, 'hoje: usinas x Complexo')
+    ul = lambda xs: max((x for x in xs if x and x[:7] in DV), default=None)
+    vivo['fontes'] = dict(energia=ATE, ons=AO, pr=ul(x['dia'] for x in prc['dias'] if x.get('pr_pct') is not None) if DV else None,
+                          disp=ul(x['dia'] for x in sg if x.get('CX_disp_sol_pct') is not None) if DV else None)
+    for m in HV: vivo['fontes'].update({k: v for k, v in HV[m]['ate'].items() if k != 'ons'})
     return dict(ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), hist=H, hper=HP, vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
 
 

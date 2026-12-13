@@ -1,10 +1,11 @@
 name: Relatorio de Desempenho -> relatorio_desempenho.json (mes em curso)
 # O dado da pagina Relatorio de Desempenho do portal. Mes com documento emitido vem da base congelada; o mes em curso, das entradas do
-# dia, ate o ultimo dia completo na medicao e na apuracao do operador. Falhou um fechamento: nao publica, vale o produto anterior.
+# dia, cada grandeza ate a sua fonte: energia ate o ultimo dia completo da medicao, mais o dia de hoje a parte; impedida e restricao ate o
+# ultimo dia inteiro do operador; perdas, demanda, transformadores e trocas pelas suas series. Falhou um fechamento: nao publica, vale o anterior.
 
 on:
   schedule:
-    - cron: '51 10,16,22 * * *'   # 07:51, 13:51 e 19:51 de Brasilia: depois do executivo da hora (min 13); a apuracao do operador chega ao longo do dia
+    - cron: '51 4,9-22 * * *'   # de hora em hora, nas horas do executivo (01h e 06h-19h de Brasilia), 38 min depois dele (min 13): leva o hoje da medicao
   workflow_dispatch:
 
 concurrency:   # grava relatorio_desempenho.json: duas rodadas (relogio + agendador do GitHub) nao gravam juntas
@@ -36,7 +37,7 @@ jobs:
         run: npm i @azure/storage-blob@12
       - name: Ensaio · relatorio de desempenho (regra e transporte, sem rede)
         run: |
-          python3 scripts/relatorio-desempenho/ensaio.py
+          python3 scripts/relatorio-desempenho/ensaio.py   # inclui o historico do mes em curso (vivo_mes.py)
           node scripts/ensaio-relatorio-desempenho-blobs.js
       - name: Entradas
         env:
