@@ -28,6 +28,7 @@ const LD = require('./lib-le-dados');   // Fase 2: leitura de `dados` com creden
 const zlib = require('zlib');
 // rateio MUST reaproveitado do arquivador — ver nota em gen-way2-hist.js
 const { rollupDia, valores: valoresW2 } = require('./gen-way2-hist.js');
+const { snapNoCorteComum } = require('./lib-teto-dia.js');
 // o instante do ultimo dado do mes — uma escrita so, ensaiada em casos forjados
 const { instanteAoVivo } = require('./lib-aovivo.js');
 // a tolerancia do par MWh x GWh, DERIVADA da cadeia de arredondamento (e maior no rateio)
@@ -436,7 +437,10 @@ async function writeOut(obj, nome, opts) {
     const hojeBRT = new Date(Date.now() - 3 * 3600 * 1000 - k * 86400000).toISOString().slice(0, 10);
     if (!daily.dias.some(d => d.dia === hojeBRT)) {
       const snap = await getJSON(BASE + 'hist/way2_' + hojeBRT + '.json');
-      const linha = rollupDia(snap, hojeBRT);
+      // hoje: os dois trafos somados so ate o ultimo instante que AMBOS tem, e esse corte gravado na linha (lib-teto-dia,
+      // PROMOVER executivo-corte-comum). Um trafo atrasado somado como estava deixava a noite acima do dia e travava o remendo.
+      const cc = k === 0 ? snapNoCorteComum(snap, hojeBRT) : null;
+      const linha = rollupDia(cc ? cc.snap : snap, hojeBRT);
       if (linha.slots > 0) {
         // dia PASSADO so entra como fechado se o snapshot esta completo (288 slots de 5 min);
         // snapshot truncado publicado como dia inteiro subdeclara a geracao em silencio.
@@ -462,6 +466,8 @@ async function writeOut(obj, nome, opts) {
         // ultimo slot COM valor: e o que o painel mostra como "dado ate". Os slots futuros do dia
         // ja vem criados com qualidade:1 e sem `valor`, entao contar slots nao serve.
         linha.ate = g.length ? String(g[g.length - 1].data).slice(11, 16) : null;
+        if (cc.corte) { linha.liq_corte = cc.corte; linha.liq_fonte_hoje = 'rodada completa'; }
+        if (cc.cortes[0] !== cc.cortes[1]) console.log('dia corrente ' + hojeBRT + ': trafos ate ' + cc.cortes.join(' e ') + ', somados no corte comum ' + cc.corte);
         daily.dias.push(linha);
         console.log('dia corrente ' + hojeBRT + ' anexado (parcial, ate ' + linha.ate + ', ' + linha.slots
           + ' slots, ' + linha.ene_liq_mwh + ' MWh'
@@ -542,6 +548,7 @@ async function writeOut(obj, nome, opts) {
       x.ufv_liq_mwh = Object.fromEntries(Object.keys(l).map(u => [u, r2(l[u])]));
       x.ene_liq_mwh = r2(d.tot);
       x.liq_fonte = 'EneatLiquida';
+      delete x.liq_corte;   // o corte comum era do valor integrado; a liquidada nao tem corte (lib-teto-dia)
       n++;
     });
     const tetos = J.decisoes.filter(d => d.teto != null).map(d => d.teto);
@@ -1986,6 +1993,8 @@ async function writeOut(obj, nome, opts) {
           // liquidada da Way2 ainda não saiu e vai substituir o valor — mas para a PROJEÇÃO ele já
           // é um dia decorrido, e no gráfico já pinta como barra fechada.
           const pc = x.parcial ? 1 : 0, enc = x.encerrado ? 1 : 0, ate = x.ate || null;
+          // o corte comum dos trafos do dia em curso e quem o somou (lib-teto-dia): o remendo rele o mesmo trecho, exato
+          const cort = x.liq_corte ? { liq_corte: x.liq_corte, liq_fonte: x.liq_fonte_hoje } : {};
           // `liq_mwh` continua sendo a energia do dia, qualquer dia — é o que as somas usam.
           // Além dela, a MESMA energia sai repartida em dois campos COMPLEMENTARES (um sempre null):
           //   liq_fechada_mwh = dias que já acabaram · liq_hoje_mwh = o dia em curso
@@ -1999,12 +2008,12 @@ async function writeOut(obj, nome, opts) {
             out.push({ mes: m, dia: d, dia_num: dnum, ufv: u, liq_mwh: v,
               liq_fechada_mwh: fe, liq_hoje_mwh: ho,
               irr: irrDiaDL(d, u),
-              meta_dia_mwh: metaDia(u), parcial: pc, encerrado: enc, ate }); });
+              meta_dia_mwh: metaDia(u), parcial: pc, encerrado: enc, ate, ...cort }); });
           const vC = r2(num(x.ene_liq_mwh)), [feC, hoC] = parte(vC);
           out.push({ mes: m, dia: d, dia_num: dnum, ufv: 'Complexo', liq_mwh: vC,
             liq_fechada_mwh: feC, liq_hoje_mwh: hoC,
             irr: irrDiaDL(d, 'Complexo'),
-            meta_dia_mwh: mtm ? r2(mtm.garantido_total / dias) : null, parcial: pc, encerrado: enc, ate });
+            meta_dia_mwh: mtm ? r2(mtm.garantido_total / dias) : null, parcial: pc, encerrado: enc, ate, ...cort });
           // PPA e ML sao GRUPOS, e ate aqui so existiam no mensal (`serie_ufv`). Sem eles, escolher
           // "PPA" com um mes no filtro do Sumario nao tinha serie diaria e o grafico caia de volta
           // para o mensal. Somo os membros no proprio dia.
@@ -2019,7 +2028,7 @@ async function writeOut(obj, nome, opts) {
             out.push({ mes: m, dia: d, dia_num: dnum, ufv: g, liq_mwh: vG,
               liq_fechada_mwh: feG, liq_hoje_mwh: hoG,
               irr: irrDiaDL(d, g),   // a media das usinas do contrato ponderada pela potencia, so com todas (lib-fontes-exec)
-              meta_dia_mwh: metaGrupo(g, dias, MPUd), parcial: pc, encerrado: enc, ate });
+              meta_dia_mwh: metaGrupo(g, dias, MPUd), parcial: pc, encerrado: enc, ate, ...cort });
           });
         });
         // COMPLETA O MÊS com os dias que ainda não têm dado (liq null). O eixo do gráfico passa a

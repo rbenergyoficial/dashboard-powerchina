@@ -133,4 +133,40 @@ function guardaDia(novo, antes, ate, relido, corteNovo) {
   return null;
 }
 
-module.exports = { tetoDia, acumuladoAte, corteTrafos, relidoDoPublicado, guardaDia, OUTORGA, INICIO_MIN, DEFASAGEM_MIN, CONSUMO_MAX_MW, FOLGA_MWH };
+// 🔴 O DIA EM CURSO DA RODADA COMPLETA, NO CORTE COMUM DOS DOIS TRAFOS (PROMOVER executivo-corte-comum, 12/12/2026).
+// O executivo montava a linha de hoje com o `rollupDia` do snapshot como estava, um trafo ate onde chegou e o outro ate onde
+// chegou, e nao gravava corte nenhum. Com o TR2 parado uma hora no snapshot (11/12/2026, TR2 ate 18:10 e TR1 ate 18:50), a
+// rodada das 19:13 publicou 2.753,53 MWh "ate 19:00": o TR1 ate 18:50 mais o TR2 ate 18:10. De noite falta o consumo do trafo
+// atrasado, e a soma fica ACIMA de qualquer corte de verdade (os dois ate 18:50 dao 2.753,07). O remendo relia na janela do
+// `ate`, achava 0,46 MWh a menos e recusava "ENCOLHEU" a cada 5 min ate a meia-noite (way2-recent vermelho de 19:30 a 23:20;
+// 10/12: -0,72 MWh, TR1 ate 00:50 e TR2 ate 00:10, vermelho de 01:45 a 06:40). O remendo ja recusava somar trafos desiguais (a
+// guarda de cobertura); a rodada completa agora corta os DOIS no ultimo instante que ambos tem e grava esse corte, com a fonte
+// `rodada completa`, para o remendo reler o mesmo trecho, exato.
+// Devolve { snap, corte, cortes }: o snapshot (o MESMO objeto quando os cortes ja sao iguais; senao uma copia com os instantes
+// do trafo adiantado depois do corte comum em nulo), o corte comum (HH:MM) e o corte de cada trafo. Um trafo sem nada no dia:
+// o snapshot como esta e corte nulo (a soma de antes, sem corte gravado; o remendo recusa pela cobertura).
+const TRAFOS = [6196, 6197];
+const fimDe = (dia, c) => (c === '00:00' ? new Date(Date.parse(dia + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10) + 'T00:00' : dia + 'T' + c);
+function snapNoCorteComum(snap, dia) {
+  const serieDe = (pid) => ((snap.dados || []).find((x) => x.pontoId === pid && x.nomeGrandeza === 'Demat') || {}).valores || [];
+  const cortes = TRAFOS.map((pid) => corteTrafos([serieDe(pid)], dia));
+  if (cortes.some((c) => c == null)) return { snap, corte: null, cortes };
+  const corte = minutos(cortes[0]) <= minutos(cortes[1]) ? cortes[0] : cortes[1];
+  if (cortes[0] === cortes[1]) return { snap, corte, cortes };
+  const ini = dia + 'T00:00', fimDia = fimDe(dia, '00:00'), lim = fimDe(dia, corte);
+  const dados = (snap.dados || []).map((x) => (TRAFOS.includes(x.pontoId) && x.nomeGrandeza === 'Demat'
+    ? Object.assign({}, x, { valores: (x.valores || []).map((v) => {
+      const t = String(v.data).slice(0, 16);
+      return v.valor != null && t > lim && t > ini && t <= fimDia ? Object.assign({}, v, { valor: null }) : v;
+    }) })
+    : x));
+  return { snap: Object.assign({}, snap, { dados }), corte, cortes };
+}
+
+// O corte gravado numa linha publicada, so se quem a escreveu somou ate ele: o remendo (`snapshot 5 min`) ou a rodada completa
+// com o corte comum (`rodada completa`). Linha sem fonte (ou de outra) nao vale: um corte herdado de outra escrita compararia o
+// valor de um trecho com outro (revisor RE-206).
+const FONTES_COM_CORTE = ['snapshot 5 min', 'rodada completa'];
+const corteGravado = (x) => (x && FONTES_COM_CORTE.includes(x.liq_fonte) && /^\d\d:\d\d$/.test(String(x.liq_corte || '')) ? x.liq_corte : null);
+
+module.exports = { tetoDia, acumuladoAte, corteTrafos, relidoDoPublicado, guardaDia, snapNoCorteComum, corteGravado, FONTES_COM_CORTE, OUTORGA, INICIO_MIN, DEFASAGEM_MIN, CONSUMO_MAX_MW, FOLGA_MWH };

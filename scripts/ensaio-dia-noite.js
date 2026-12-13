@@ -89,11 +89,11 @@ const snapshot = (trafosAte, ate6233, mexe1, mexe2) => snapshotDe(DIA, trafosAte
 // As linhas de OUTROS dias vem ANTES das de hoje e envenenadas (revisor RE-202): um gerador que lesse o publicado ou o corte
 // fora de `hoje` acharia primeiro um dia antigo sem `ate` (28,3 MWh) e ontem com 9.999 MWh e corte 23:55.
 const VENENO = 9999;
-function executivo(liq, ate, corte, semFonte) {
+function executivo(liq, ate, corte, semFonte, fonte) {
   const velho = { mes: '2025-09', dia: '2025-09-01', dia_num: 1, ufv: 'Complexo', liq_mwh: 28.3, parcial: 0, ate: null };
   const ontem = ENT.map((u) => ({ mes: DIA.slice(0, 7), dia: '2026-10-07', dia_num: 7, ufv: u, liq_mwh: VENENO, parcial: 1, ate: '23:55', liq_corte: '23:55', liq_fonte: 'snapshot 5 min' }));
   const hoje = ENT.map((u) => Object.assign({ mes: DIA.slice(0, 7), dia: DIA, dia_num: 8, ufv: u, liq_mwh: u === 'Complexo' ? liq : 0, parcial: 1, ate },
-    corte ? Object.assign({ liq_corte: corte }, semFonte ? {} : { liq_fonte: 'snapshot 5 min' }) : {}));
+    corte ? Object.assign({ liq_corte: corte }, semFonte ? {} : { liq_fonte: fonte || 'snapshot 5 min' }) : {}));
   return { mes_atual: DIA.slice(0, 7), manchete_ufv: [], serie_dia_ufv: [velho].concat(ontem, hoje) };
 }
 
@@ -180,6 +180,16 @@ grava('noite: publicado ate 19:20 (trafos 19:10), o remendo volta as 23:45', sna
 grava('noite: trafos 20 min atras, corte gravado', snapshot(T(23, 25), T(23, 45)), executivo(acum(T(19, 0)), '19:20', '19:00'), acum(T(23, 25)), '23:45', '23:25');
 grava('noite: linha da rodada completa (sem corte), trafos 10 min atras', snapshot(T(23, 35), T(23, 45)), executivo(acum(T(19, 10)), '19:20'), acum(T(23, 35)), '23:45', '23:35');
 grava('noite: corte 23:55 numa linha que NAO e do remendo (sem liq_fonte): vale a janela', snapshot(T(23, 35), T(23, 45)), executivo(acum(T(19, 10)), '19:20', '23:55', true), acum(T(23, 35)), '23:45', '23:35');
+// 1c) a rodada completa com um trafo ATRASADO (11/12/2026: TR2 ate 18:10, TR1 ate 18:50, publicado 19:13 "ate 19:00"). Somados como
+//     estavam, de noite falta o consumo do TR2 e a linha fica acima do dia: a janela rele 0,46 MWh a menos e recusa a cada 5 min ate a
+//     meia-noite. A rodada completa agora soma os dois so ate o corte comum e o grava com a fonte `rodada completa` (lib-teto-dia,
+//     PROMOVER executivo-corte-comum): o remendo rele exato e grava. O caso sem corte fica, para o defeito antigo nao voltar calado.
+const acumTr = (k, ate) => { let s = 0; for (let m = 5; m <= ate; m += 5) s += pot(k, m); return s * 5 / 60 / 1000; };
+const desigual = Math.round((acumTr(1, T(18, 50)) + acumTr(2, T(18, 10))) * 100) / 100;
+recusa('noite: linha da rodada completa somada com o TR2 40 min atras, sem corte (o defeito de 11/12/2026)', snapshot(T(19, 30), T(19, 40)), executivo(desigual, '19:00'), PASSADO);
+grava('noite: linha da rodada completa no corte comum 18:10, com o corte gravado (o conserto)', snapshot(T(19, 30), T(19, 40)), executivo(acum(T(18, 10)), '19:00', '18:10', false, 'rodada completa'), acum(T(19, 30)), '19:40', '19:30');
+// a fonte decide: o mesmo corte com outra fonte nao vale (RE-206), cai na janela e recusa
+recusa('noite: corte comum 18:10 com uma fonte que nao somou ate ele: vale a janela', snapshot(T(19, 30), T(19, 40)), executivo(acum(T(18, 10)), '19:00', '18:10', false, 'EneatLiquida'), PASSADO);
 // 2) o trafo A FRENTE do 6233 no publicado (RE-001): de dia, 5 min depois
 grava('dia: publicado com os trafos ate 13:00 e o 6233 ate 12:55', snapshot(T(13, 5), T(13, 5)), executivo(acum(T(13, 0)), '12:55', '13:00'), acum(T(13, 5)), '13:05', '13:05');
 grava('dia: idem, linha da rodada completa (sem corte)', snapshot(T(13, 5), T(13, 5)), executivo(acum(T(13, 0)), '12:55'), acum(T(13, 5)), '13:05', '13:05');

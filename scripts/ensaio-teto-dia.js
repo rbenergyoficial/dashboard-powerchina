@@ -11,7 +11,7 @@
  */
 'use strict';
 const L = require(process.env.LIBTETO || './lib-teto-dia.js');   // LIBTETO=./<copia>.js: a regra sobre outra versao (plantio)
-const { tetoDia, guardaDia, acumuladoAte, relidoDoPublicado, corteTrafos } = L;
+const { tetoDia, guardaDia, acumuladoAte, relidoDoPublicado, corteTrafos, snapNoCorteComum, corteGravado } = L;
 const { rollupDia } = require('./gen-way2-hist.js');
 
 const f = [];
@@ -186,6 +186,53 @@ qa(acumuladoAte([S1, S2], '2026-10-08', '00:00'), (12000 * 3 - 1200 * 4) * 5 / 6
 const snapF = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: serie(1, 1440) }, { pontoId: 6197, nomeGrandeza: 'Demat', valores: serie(2, 1440) },
   { pontoId: 6233, nomeGrandeza: 'Demat', valores: serie(1, 1440) }] };
 qa(Math.round(acumuladoAte([serie(1, 1440), serie(2, 1440)], DIA, '00:00') * 1000) / 1000, rollupDia(snapF, DIA).ene_liq_mwh, 'ate 24:00 = rollupDia do mesmo snapshot');
+
+// O CORTE COMUM DA RODADA COMPLETA (PROMOVER executivo-corte-comum, 12/12/2026). Caso REAL: hist/way2_2026-12-11.json, 6196 e 6197
+// em kW das 18:10 as 18:50 (3 casas), sobre a energia ate 18:05 posta num instante so. A rodada completa das 19:13 somou o TR1 ate
+// 18:50 e o TR2 ate 18:10 (o log dela: 2.753,531 MWh); o snapshot final relido nos dois ate 18:50 da 2.753,07.
+const D11 = '2026-12-11';
+const K11 = { 6196: [-727.72, -717.775, -718.225, -718.453, -717.525, -716.587, -709.079, -720.582, -721.828],
+  6197: [-692.906, -693.812, -694.597, -694.012, -695.759, -698.011, -693.476, -698.079, -698.09] };
+const ATE_1805 = { 6196: 1409.760260, 6197: 1344.374595 };   // MWh ate 18:05, cada trafo, no mesmo snapshot
+const s11 = (k, ate) => [{ data: D11 + 'T12:00:00', valor: ATE_1805[k] * 12000 }]
+  .concat(K11[k].map((v, i) => ({ data: D11 + 'T18:' + String(10 + 5 * i).padStart(2, '0') + ':00', valor: v })).filter((v) => v.data.slice(11, 16) <= ate));
+const snap11 = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: s11(6196, '18:50') }, { pontoId: 6197, nomeGrandeza: 'Demat', valores: s11(6197, '18:10') },
+  { pontoId: 6233, nomeGrandeza: 'Demat', valores: s11(6196, '18:50') }] };
+const cc11 = snapNoCorteComum(snap11, D11);
+if (cc11.corte !== '18:10' || cc11.cortes.join(',') !== '18:50,18:10') f.push('corte comum · 11/12: ' + JSON.stringify([cc11.corte, cc11.cortes]) + ' (esperava 18:10 de 18:50 e 18:10)');
+const comum11 = rollupDia(cc11.snap, D11).ene_liq_mwh, desig11 = rollupDia(snap11, D11).ene_liq_mwh;
+const tr = (k, c) => acumuladoAte([s11(k, '18:50')], D11, c);
+qa(comum11, Math.round((tr(6196, '18:10') + tr(6197, '18:10')) * 1000) / 1000, 'corte comum · 11/12: o rollup do snapshot cortado = os dois trafos ate 18:10');
+qa(desig11, Math.round((tr(6196, '18:50') + tr(6197, '18:10')) * 1000) / 1000, 'corte comum · 11/12: o rollup do snapshot como estava = TR1 ate 18:50 + TR2 ate 18:10');
+// e os numeros do caso: a soma desigual e a que a rodada das 19:13 publicou (2.753,531 no log dela); os dois ate 18:50, a do snapshot final
+if (Math.abs(desig11 - 2753.531) > 0.01) f.push('corte comum · 11/12: a soma desigual deu ' + desig11 + ' (o executivo publicou 2753,531)');
+if (Math.abs(acumuladoAte([s11(6196, '18:50'), s11(6197, '18:50')], D11, '18:50') - 2753.074) > 0.005) f.push('corte comum · 11/12: os dois ate 18:50 deviam dar 2753,074');
+// o snapshot de entrada NAO muda (o executivo ainda le o 6233 e os circuitos dele), e o 6233 nao e cortado
+if (snap11.dados[0].valores.filter((v) => v.valor != null).length !== 10) f.push('corte comum · 11/12: o snapshot de ENTRADA foi mexido');
+if (cc11.snap.dados[2].valores.filter((v) => v.valor != null).length !== 10) f.push('corte comum · 11/12: o 6233 foi cortado junto');
+if (cc11.snap.dados[0].valores.filter((v) => v.valor != null).length !== 2) f.push('corte comum · 11/12: o TR1 devia ficar ate 18:10 (o meio-dia e as 18:10)');
+// o snapshot FINAL (os dois ate 18:50) relido contra cada publicado
+const fin11 = [s11(6196, '18:50'), s11(6197, '18:50')];
+const novo11 = Math.round(acumuladoAte(fin11, D11, '18:50') * 100) / 100;
+barra('11/12/2026: publicado com o TR2 40 min atras, sem corte (a janela recusa: o defeito)', novo11, Math.round(desig11 * 100) / 100, '19:00', relidoDoPublicado(fin11, D11, '19:00'), PASSADO, '18:50');
+const rel11 = relidoDoPublicado(fin11, D11, '19:00', corteGravado({ liq_fonte: 'rodada completa', liq_corte: cc11.corte }));
+if (!rel11 || !rel11.exato || rel11.em !== '18:10') f.push('corte comum · 11/12: o corte da rodada completa devia valer exato (' + JSON.stringify(rel11) + ')');
+passa('11/12/2026: publicado no corte comum, com o corte gravado (o conserto)', novo11, Math.round(comum11 * 100) / 100, '19:00', rel11, '18:50');
+// os cortes ja iguais: o MESMO snapshot, sem copia; um trafo sem nada no dia: o snapshot como esta e corte nulo
+const igual = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: s11(6196, '18:30') }, { pontoId: 6197, nomeGrandeza: 'Demat', valores: s11(6197, '18:30') }] };
+const ccI = snapNoCorteComum(igual, D11);
+if (ccI.snap !== igual || ccI.corte !== '18:30') f.push('corte comum · cortes iguais: devia devolver o mesmo snapshot e 18:30 (' + ccI.corte + ')');
+const so1 = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: s11(6196, '18:30') }, { pontoId: 6197, nomeGrandeza: 'Demat', valores: [] }] };
+const cc1 = snapNoCorteComum(so1, D11);
+if (cc1.snap !== so1 || cc1.corte !== null) f.push('corte comum · um trafo vazio: devia devolver o snapshot como esta e corte nulo');
+// o instante de OUTRO dia fica (o snapshot traz o 00:00 do dia seguinte, que entra no dia; o resto e de outro dia)
+const outro = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: [{ data: D11 + 'T10:00:00', valor: 1 }, { data: D11 + 'T11:00:00', valor: 1 }, { data: '2026-12-12T00:05:00', valor: 7 }] },
+  { pontoId: 6197, nomeGrandeza: 'Demat', valores: [{ data: D11 + 'T10:00:00', valor: 1 }] }] };
+const ccO = snapNoCorteComum(outro, D11);
+if (ccO.corte !== '10:00' || ccO.snap.dados[0].valores[1].valor !== null || ccO.snap.dados[0].valores[2].valor !== 7) f.push('corte comum · outro dia: ' + JSON.stringify(ccO.snap.dados[0].valores));
+// a fonte decide (RE-206): so o remendo e a rodada completa somaram ate o corte
+[['snapshot 5 min', '18:10', '18:10'], ['rodada completa', '18:10', '18:10'], [undefined, '18:10', null], ['EneatLiquida', '18:10', null], ['rodada completa', null, null], ['rodada completa', '18h10', null]]
+  .forEach(([fonte, c, esp]) => { if (corteGravado({ liq_fonte: fonte, liq_corte: c }) !== esp) f.push('corteGravado · ' + fonte + ' ' + c + ': esperava ' + esp); });
 
 // a guarda ANTIGA, para registro: com os dias de outubro ate 04/10, ela recusava o caso real (o defeito que motivou o lote)
 const antiga = (novo, outros) => novo > Math.max.apply(null, outros) * 1.25;

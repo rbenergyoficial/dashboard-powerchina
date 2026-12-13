@@ -23,7 +23,7 @@ const { horasDoDia } = require('./lib-horas.js');
 // a conta dos campos da manchete que se movem no dia — a MESMA que o executivo chama
 const { remendaManchete } = require('./lib-manchete.js');
 // a guarda do dia em curso: teto FISICO (343,77 MW x horas desde 05:00), PROMOVER executivo-teto-fisico
-const { guardaDia, relidoDoPublicado, corteTrafos } = require('./lib-teto-dia.js');
+const { guardaDia, relidoDoPublicado, corteTrafos, corteGravado } = require('./lib-teto-dia.js');
 
 const CONTAINER = process.env.OUT_CONTAINER || 'dados';
 const BLOB = process.env.OUT_BLOB || 'executivo.json';
@@ -103,7 +103,7 @@ async function fechaOntem(j, hoje, mes) {
   const valO = valoresDia(lO);
   const antesO = cxO.liq_mwh != null ? cxO.liq_mwh : null;
   const relO = antesO != null
-    ? relidoDoPublicado(trafosO, ontem, cxO.ate, cxO.liq_fonte === 'snapshot 5 min' ? cxO.liq_corte : null, antesO) : null;
+    ? relidoDoPublicado(trafosO, ontem, cxO.ate, corteGravado(cxO), antesO) : null;
   const novoO = r2(valO.Complexo);
   const motivoO = guardaDia(novoO, antesO, '00:00', relO, corteTrafos(trafosO, ontem));
   if (motivoO) { console.log('::warning::ontem (' + ontem + ') NAO fechado: ' + motivoO); return; }
@@ -186,9 +186,9 @@ async function fechaOntem(j, hoje, mes) {
   const cx = alvo.find((x) => x.ufv === 'Complexo');
   const antes = cx && cx.liq_mwh != null ? cx.liq_mwh : null;
   const antesAte = antes != null ? cx.ate : null;
-  // o corte so vale na linha que ESTE remendo escreveu: a rodada completa reconstroi a linha sem ele, e um corte que viesse de
-  // outra escrita compararia o valor de um corte com o trecho de outro (revisor RE-206)
-  const antesCorte = antes != null && cx.liq_fonte === 'snapshot 5 min' ? cx.liq_corte : null;
+  // o corte so vale na linha de quem somou ate ele: este remendo, ou a rodada completa com o corte comum dos trafos (lib-teto-dia,
+  // PROMOVER executivo-corte-comum); um corte que viesse de outra escrita compararia o valor de um corte com o trecho de outro (RE-206)
+  const antesCorte = antes != null ? corteGravado(cx) : null;
   const relido = antes != null ? relidoDoPublicado(trafos, hoje, antesAte, antesCorte) : null;
   let n = 0;
   alvo.forEach((x) => {
