@@ -41,7 +41,7 @@ const https = require('https');
 const path = require('path');
 // 🔴 o alerta sai pela lib compartilhada: ela manda para o webhook do Power Automate E abre uma
 //    ISSUE no repositorio. O webhook cai com a licenca; a issue nao depende de nada externo.
-const { alerta } = require('./lib-alerta.js');
+const { alerta, varre } = require('./lib-alerta.js');
 // o ultimo sucesso, o veredito e quem abre/fecha moram numa lib que o ensaio julga (PROMOVER vigia-desmente)
 const VIG = require('./lib-vigia.js');
 
@@ -57,6 +57,16 @@ const MARGEM_MIN = Number(process.env.MARGEM_MIN || 20);
 //    cuja cadencia da o limite. O `atualizado` do executivo nao e tocado pelo remendo de 5 min (gen-dia-corrente), que
 //    move o selo "ao vivo ate": de 08 a 10/10 o selo seguia fresco com a rodada completa parada.
 const FRESCOR = [{ blob: 'executivo.json', campo: 'atualizado', wf: 'executivo.yml' }];
+// 🔴 O E-MAIL DO WORKFLOW RAPIDO ESPERA O EVENTO PERSISTIR (alerta-ruido, 15/12/2026). O limite de um workflow de 5 min e 32 min:
+//    de 08 a 15/12 o `way2-recent` abriu 9 eventos de "roda e falha", de 14 a 240 min, e cada um custou dois e-mails. A issue abre
+//    no limite, como sempre; o e-mail sai quando o workflow esta ha PISO_EMAIL_MIN sem sucesso (a varredura conta do limite ate
+//    ele). Workflow com limite acima do piso (os de hora em hora, ~170 min ou mais) avisa na hora, como antes.
+//    ⚠️ O valor de 120 min e PROPOSTA desta sessao, sem norma: o humano decide no PROMOVER (PENDENTE-HUMANO).
+const PISO_EMAIL_MIN = Number(process.env.PISO_EMAIL_MIN || 120);
+const esperaEmail = (limite) => Math.max(0, Math.round(PISO_EMAIL_MIN - (Number(limite) || 0)));
+// o resumo diario dos eventos curtos sai na rodada das 07h de Brasilia (o vigia roda aos 07, 30 e 53 de cada hora; a segunda e a
+// terceira nao acham nada novo, porque o que entrou no resumo ganha o rotulo `resumido`)
+const RESUMO_HORA_BRT = Number(process.env.RESUMO_HORA_BRT || 7);
 
 // ── NCRONTAB: so os campos que a agenda usa (`*`, `*/n`, lista, faixa) ───────────────────────
 // ⚠️ Nao e um parser geral, e nao finge ser: se aparecer uma forma que ele nao entende, ele
@@ -221,7 +231,7 @@ function gh(caminho) {
         + ' min, e o limite (com tolerancia) e ' + a.limite + ' min.<br><br>'
         + 'Quem dispara os workflows e o relogio. Se varios aparecerem juntos, o suspeito e ele: '
         + 'PAT expirado, Function App fora, ou a agenda divergente dos crons.',
-      workflow: a.wf, idade_min: a.idade, limite_min: a.limite, cadencia_min: a.cadencia,
+      workflow: a.wf, idade_min: a.idade, limite_min: a.limite, cadencia_min: a.cadencia, emailApos_min: esperaEmail(a.limite),
     });
   }
 
@@ -239,7 +249,7 @@ function gh(caminho) {
         + 'ISTO NAO E PROBLEMA DO RELOGIO: o disparo esta funcionando. O que falha e o proprio '
         + 'job, e a causa esta no log da execucao. Enquanto durar, o dado que ele publica esta '
         + 'parado na ultima rodada que deu certo.',
-      workflow: a.wf, idade_sucesso_min: a.idade, limite_min: a.limite, cadencia_min: a.cadencia,
+      workflow: a.wf, idade_sucesso_min: a.idade, limite_min: a.limite, cadencia_min: a.cadencia, emailApos_min: esperaEmail(a.limite),
     });
   }
   for (const w of voltaramQ) {
@@ -361,6 +371,13 @@ function gh(caminho) {
       corpo: '<b>O vigia voltou a ler ' + ESTADO + '</b> e os alarmes de workflow voltaram a abrir e fechar.',
     });
   }
+
+  // ── a varredura dos avisos adiados de TODOS os vigias (a lib), e o resumo diario. Mora aqui porque o vigia roda fora dos jobs
+  //    vigiados; a falha dela nao derruba o vigia (o pendente volta na rodada seguinte), mas fica no log.
+  try {
+    const horaBRT = new Date(agora - 3 * 3600e3).getUTCHours();
+    await varre({ agoraMs: agora, resumo: horaBRT === RESUMO_HORA_BRT });
+  } catch (e) { console.error('  🔴 varredura dos avisos adiados: ' + e.message); }
 
   console.log('\n  ' + linhas.length + ' workflows julgados · '
     + (atrasados.length ? '🔴 ' + atrasados.length + ' fora da cadencia' : 'todos dentro da cadencia') + ' · ' + (quebrados.length ? '🔴 ' + quebrados.length + ' rodando e falhando (' + quebrados.map((q) => q.wf).join(', ') + ')' : 'todos com sucesso recente')

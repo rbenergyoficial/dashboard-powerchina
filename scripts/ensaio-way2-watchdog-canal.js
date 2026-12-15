@@ -36,6 +36,10 @@ function evDo(nome) {
 }
 const EV_TELEMETRIA = evDo('EV_TELEMETRIA');
 const EV_MEDIDOR = evDo('EV_MEDIDOR');
+// e o evento POR MEDIDOR (alerta-ruido, 15/12/2026), tambem do fonte
+const mEvMed = /const evMedidor = (\(pid, nome\) => \(\{[^;]*\}\));/.exec(fonte);
+if (!mEvMed) throw new Error('evMedidor nao encontrado em gen-way2-watchdog.js');
+const evMedidor = new Function('EV_MEDIDOR', 'return ' + mEvMed[1] + ';')(EV_MEDIDOR);
 
 // e a funcao de entrega, tambem do fonte
 const mEnt = /const entregou = \(r\) =>[\s\S]*?\n\}\);/.exec(fonte);
@@ -149,6 +153,24 @@ const acha = (t) => estado.issues.find((i) => i.title === t);
   //    entrega — foi para dizer isso em voz alta que ele nao devolve '-' nesse caso.
   ok(!E({ email: 'FALHOU: sem OIDC no job (falta `id-token: write` ...)' }),
     'e-mail sem OIDC nao conta como entrega');
+
+  console.log('\n6 · UM evento por medidor: o retorno de um nao fecha a queda de outro (alerta-ruido, 15/12/2026)');
+  // 🔴 o defeito medido de 08 a 15/12: com uma issue so para todos os medidores, o retorno do TR2 fechava a issue aberta pela
+  //    queda do M1 · C1, e os 22 fechamentos da semana falavam de outro medidor
+  const a6 = evMedidor('6198', 'M1 · C1'), b6 = evMedidor('6197', 'SE · TR2');
+  ok(tituloDe(a6) !== tituloDe(b6), 'dois medidores, dois titulos: ' + tituloDe(a6) + ' | ' + tituloDe(b6));
+  ok(tituloDe(evMedidor('6198', 'M1 · C1')) === tituloDe(a6), 'o mesmo medidor, o mesmo titulo (o dedup)');
+  ok(tituloDe(a6) !== tTel, 'e nenhum divide a issue da telemetria');
+  const n0 = abertas().length;
+  await alerta({ tipo: 'medidor_fora', ...b6, assunto: 'TR2 fora', corpo: 'h' });
+  await alerta({ tipo: 'medidor_fora', ...a6, assunto: 'M1 C1 fora', corpo: 'i' });
+  ok(abertas().length === n0 + 2, 'duas quedas, duas issues abertas');
+  const r6 = await alerta({ tipo: 'medidor_normalizado', ...b6, resolve: true, assunto: 'TR2 voltou', corpo: 'j' });
+  ok(/^fechou #/.test(r6.issue) && acha(tituloDe(b6)).state === 'closed', 'o retorno do TR2 fecha a issue do TR2 (' + r6.issue + ')');
+  ok(acha(tituloDe(a6)).state === 'open', '🔴 e a queda do M1 · C1 continua aberta');
+  const r6b = await alerta({ tipo: 'medidor_normalizado', ...evMedidor('6211', 'M5 · C3'), resolve: true, assunto: 'x', corpo: 'k' });
+  ok(r6b.issue === 'nada aberto para fechar' && acha(tituloDe(a6)).state === 'open',
+    'o retorno de um medidor sem issue diz "nada aberto" e nao fecha a de outro');
 
   console.log('\n' + (mau ? mau + ' FALHA(S)' : 'tudo passou'));
   process.exit(mau ? 1 : 0);

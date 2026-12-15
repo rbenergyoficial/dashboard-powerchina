@@ -270,8 +270,9 @@ Module._load = function (req) {
   if (req === 'https') return https;
   if (req === '@azure/storage-blob') return blob;
   if (/lib-alerta(\\.js)?$/.test(req)) return { alerta: async (a) => {
-    SAI.alertas.push({ chave: a.chave, fecha: !!a.resolve, tipo: a.tipo, soSeNova: !!a.soSeNova });
-    return C.alertaResposta || (C.alertaFalha ? { issue: 'FALHOU: 401', webhook: '-', email: 'FALHOU: sem OIDC' } : { issue: 'abriu #1', webhook: '-', email: '-' }); } };
+    SAI.alertas.push({ chave: a.chave, fecha: !!a.resolve, tipo: a.tipo, soSeNova: !!a.soSeNova, emailApos: a.emailApos_min });
+    return C.alertaResposta || (C.alertaFalha ? { issue: 'FALHOU: 401', webhook: '-', email: 'FALHOU: sem OIDC' } : { issue: 'abriu #1', webhook: '-', email: '-' }); },
+    varre: async (o) => { SAI.varreu = (SAI.varreu || 0) + 1; return {}; } };
   return orig.apply(this, arguments);
 };`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-vigia-'));
@@ -387,6 +388,12 @@ const CENARIOS = [
     wf: { [EX]: { lista: [{ m: 3000, rs: 4 }], filtrado: { m: 3000, rs: 4 } } } },
     (o) => o.code === 0 && reais(o).length === 2 && reais(o).some((a) => a.chave === 'resultado:' + EX && a.fecha)
       && reais(o).some((a) => a.chave === 'cadencia:' + EX && !a.fecha && a.tipo === 'relogio_atrasado')],
+  // alerta-ruido (15/12/2026): o workflow de 5 min avisa por e-mail so depois de PISO_EMAIL_MIN sem sucesso (a issue abre no limite);
+  // o de hora em hora (limite acima do piso) avisa na hora; e a varredura dos avisos adiados roda uma vez por rodada
+  ['piso-email', 'way2-recent e executivo quebrados: o de 5 min abre com o e-mail adiado ate 120 min, o de hora em hora sem espera; a varredura roda 1 vez',
+    { padrao: OK, estado: {}, wf: { 'way2-recent.yml': QUEBRADO, [EX]: QUEBRADO } },
+    (o) => { const r = reais(o).filter((a) => /^resultado:/.test(a.chave)); const w = r.find((a) => a.chave === 'resultado:way2-recent.yml'), e = r.find((a) => a.chave === 'resultado:' + EX);
+      return o.code === 0 && !!w && !!e && w.emailApos > 60 && w.emailApos < 120 && e.emailApos === 0 && o.varreu === 1; }],
 ];
 function cenarios(gerPath) {
   return CENARIOS.map(([k, , cen, exige]) => { const o = seco(gerPath, cen); let ok; try { ok = exige(o) === true; } catch (e) { ok = false; } return [k, ok, o]; });
@@ -425,6 +432,9 @@ const CONTRA = [
   ['o gzip descomprimido sempre', troca('let buf = await bc.downloadToBuffer(); if (buf[0] === 0x1f && buf[1] === 0x8b) buf = require(\'zlib\').gunzipSync(buf);', 'let buf = require(\'zlib\').gunzipSync(await bc.downloadToBuffer());'), ['frescor-sem-gzip']],
   ['o blob fora da lista esquecido', troca('for (const b of sairamF) {', 'for (const b of []) {'), ['frescor-saiu']],
   ['a saude publicada vazia', troca('const b = JSON.stringify(R.saude);', 'const b = JSON.stringify({});'), ['23:43', '23:53']],
+  ['o e-mail do workflow rapido na hora', troca('const esperaEmail = (limite) => Math.max(0, Math.round(PISO_EMAIL_MIN - (Number(limite) || 0)));', 'const esperaEmail = () => 0;'), ['piso-email']],
+  ['o e-mail de todo workflow adiado pelo piso inteiro', troca('const esperaEmail = (limite) => Math.max(0, Math.round(PISO_EMAIL_MIN - (Number(limite) || 0)));', 'const esperaEmail = () => PISO_EMAIL_MIN;'), ['piso-email']],
+  ['a varredura que nao roda', troca('    await varre({ agoraMs: agora, resumo: horaBRT === RESUMO_HORA_BRT });', '    void varre;'), ['piso-email']],
 ];
 // o vigia do HEAD so entra se for de antes do conserto do estado (depois do commit, o HEAD ja e este)
 if (HEAD && !/estadoValido/.test(HEAD)) CONTRA.push(['o vigia no ar antes deste lote', HEAD, ['ilegivel', 'estado-lista', 'conteiner']]);

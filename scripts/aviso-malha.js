@@ -43,6 +43,13 @@ const BRT_MS = 3 * 3600000;
 const T_FRESCOR = 'dado publicado fora do prazo';
 const T_PARADA = 'tarefa do Acervo sem rodar';
 const T_FALHA = 'tarefa do Acervo com conjunto falhando';
+// 🔴 O E-MAIL DO ACERVO SO SAI DO QUE PERSISTE (alerta-ruido, 15/12/2026). A issue abre na hora, como antes; o e-mail sai quando esta
+//    rodada ainda ve o evento depois do prazo (`reafirmar`: so este aviso sabe se o problema continua, porque a falha de conjunto so
+//    FECHA no fim da janela). De 08 a 15/12: 6 eventos, 11 e-mails; o de 15/12 foi UMA rodada com o arquivo preso pelo OneDrive
+//    (WinError 5), que a rodada seguinte resolve. O que fecha antes do prazo vai ao resumo diario.
+//    ⚠️ 60 e 120 min sao PROPOSTA desta sessao, sem norma: o humano decide no PROMOVER (PENDENTE-HUMANO). 120 = duas rodadas da tarefa.
+const ACERVO_EMAIL_PARADA_MIN = 60;
+const ACERVO_EMAIL_FALHA_MIN = 120;
 
 const minBRT = (ms) => { const d = new Date(ms - BRT_MS); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 const hBRT = (ms) => new Date(ms - BRT_MS).toISOString().slice(0, 16).replace('T', ' ');
@@ -70,14 +77,14 @@ function decideAcervo(acervo, agoraMs) {
   const m = minBRT(agoraMs);
   const naJanela = m >= ACERVO_JANELA[0] && m <= ACERVO_JANELA[1];
   const idade = isFinite(q) ? Math.round((agoraMs - q) / 60000) : null;
-  if (naJanela && (idade === null || idade > ACERVO_PRAZO_MIN)) A.push({ tipo: 'acervo_parada', chave: 'acervo:parada', titulo: T_PARADA, soSeNova: true,
+  if (naJanela && (idade === null || idade > ACERVO_PRAZO_MIN)) A.push({ tipo: 'acervo_parada', chave: 'acervo:parada', titulo: T_PARADA, soSeNova: true, emailApos_min: ACERVO_EMAIL_PARADA_MIN, reafirmar: true,
     assunto: '🔴 Mauriti · o Acervo parou de se atualizar',
     corpo: '<b>A atualizacao automatica do Acervo nao roda ' + (idade === null ? '(sem registro da ultima rodada)' : 'ha ' + fmtMin(idade)) + '.</b><br><br>'
       + 'Ela roda de hora em hora, das 06h as 22h' + (isFinite(q) ? '; a ultima foi em ' + hBRT(q) + ' (Brasilia)' : '') + '.'
       + '<br>O que ja estava publicado continua no ar. O detalhe esta na Malha do Acervo.' });
   else if (idade !== null && idade <= ACERVO_PRAZO_MIN) A.push({ tipo: 'acervo_parada', chave: 'acervo:parada', titulo: T_PARADA, resolve: true,
     assunto: '✅ Mauriti · o Acervo voltou a se atualizar', corpo: 'A atualizacao automatica do Acervo voltou a rodar (' + hBRT(q) + ', Brasilia).' });
-  if (acervo && acervo.falhas > 0) A.push({ tipo: 'acervo_falha', chave: 'acervo:falha', titulo: T_FALHA, soSeNova: true,
+  if (acervo && acervo.falhas > 0) A.push({ tipo: 'acervo_falha', chave: 'acervo:falha', titulo: T_FALHA, soSeNova: true, emailApos_min: ACERVO_EMAIL_FALHA_MIN, reafirmar: true,
     assunto: '🟠 Mauriti · ' + acervo.falhas + (acervo.falhas === 1 ? ' conjunto do Acervo falhou' : ' conjuntos do Acervo falharam'),
     corpo: '<b>Na rodada de ' + hBRT(q) + ' (Brasilia), ' + acervo.falhas + (acervo.falhas === 1 ? ' conjunto do Acervo nao foi atualizado' : ' conjuntos do Acervo nao foram atualizados') + '.</b>'
       + '<br><br>O que ja estava publicado continua no ar. O detalhe esta na Malha do Acervo.' });
@@ -207,7 +214,9 @@ async function main() {
     const out = await alerta(a);
     if (a.resolve) { if (/^FALHOU/.test(out.issue || '')) { falhou++; console.error('::error::aviso-malha: ' + a.chave + ' · issue: ' + out.issue); } continue; }
     n++;
-    const chegou = /^enviado/.test(out.email || '') || /^ja aberta #\d/.test(out.issue || '');
+    // chegou = o e-mail saiu; ou foi ADIADO com o evento registrado na issue (alerta-ruido); ou o evento ja estava aberto e avisado
+    const chegou = /^enviado/.test(out.email || '') || (/^adiado/.test(out.email || '') && /^(abriu|comentou|ja aberta) #\d/.test(out.issue || ''))
+      || ((out.email || '-') === '-' && /^ja aberta #\d/.test(out.issue || ''));
     if (!chegou || /^FALHOU/.test(out.issue || '')) { falhou++; console.error('::error::aviso-malha: ' + a.chave + ' · email: ' + out.email + ' · issue: ' + out.issue); }
   }
   console.log('aviso-malha' + (soVenc ? ' (vencimentos)' : soAcervo ? ' (acervo)' : '') + ': ' + n + ' evento(s) julgado(s) em aberto, ' + (acoes.length - n) + ' normalizacao(oes) conferida(s)');

@@ -134,6 +134,17 @@ caso('vencimentos: arquivo com mais de 3 dias avisa que o vigia parou', (M) => {
 });
 caso('vencimentos: arquivo sem a lista estoura', (M) => assert.throws(() => M.decideVencimentos({ gerado: VENC.gerado }, Date.now())));
 
+// alerta-ruido (15/12/2026): os dois avisos do Acervo abrem a issue na hora e so mandam e-mail se esta rodada ainda os vir depois do
+// prazo (`reafirmar`); a normalizacao nao leva prazo (o lib-alerta ja a cala quando a abertura nao avisou)
+CASOS.acervoAdiado = (M) => {
+  const A = M.decideAcervo({ quando: '2026-11-01T07:03:00', falhas: 1 }, brt('2026-11-01T10:10:00')).filter((a) => a.soSeNova);
+  assert.deepStrictEqual(A.map((a) => a.chave).sort(), ['acervo:falha', 'acervo:parada']);
+  for (const a of A) assert.ok(a.reafirmar === true && a.emailApos_min > 0, a.chave + ' sem o adiamento do e-mail: ' + JSON.stringify(a).slice(0, 120));
+  const F = M.decideAcervo({ quando: '2026-11-01T22:03:00', falhas: 0 }, brt('2026-11-01T22:20:00')).filter((a) => a.resolve);
+  for (const a of F) assert.ok(!a.emailApos_min, a.chave + ': normalizacao com prazo');
+};
+caso('Acervo: parada e falha com o e-mail adiado ate persistir (alerta-ruido)', CASOS.acervoAdiado);
+
 /* plantios: a regra desligada tem de reprovar o caso que a prova */
 function plantio(nome, de, para, prova) {
   const src = fs.readFileSync(require.resolve('./aviso-malha'), 'utf8');
@@ -156,6 +167,8 @@ plantio('o primeiro ids no lugar do ultimo', 'try { ult = JSON.parse(m[1]); }', 
 plantio('o nome do item na issue publica', "'<b>Uma ' + tipo +", "'<b>' + x.item + ' ' + tipo +", CASOS.venc);
 plantio('o sem_validade avisando', "if (VENC_NIVEL.indexOf(String(x.alerta)) < 0) continue;", 'if (!x.alerta) continue;', CASOS.venc);
 plantio('a chave sem a data (a renovacao calada)', "chave: 'vencimento:' + ref + ':' + x.vence + ':' + x.alerta", "chave: 'vencimento:' + ref + ':' + x.alerta", CASOS.venc);
+plantio('a falha do Acervo com e-mail na hora', 'soSeNova: true, emailApos_min: ACERVO_EMAIL_FALHA_MIN, reafirmar: true,', 'soSeNova: true,', CASOS.acervoAdiado);
+plantio('a parada do Acervo deixada para a varredura', 'emailApos_min: ACERVO_EMAIL_PARADA_MIN, reafirmar: true,', 'emailApos_min: ACERVO_EMAIL_PARADA_MIN,', CASOS.acervoAdiado);
 plantio('a falha fechando a qualquer hora', '&& m >= ACERVO_FECHA[0] && m <= ACERVO_FECHA[1]) A.push', ') A.push', CASOS.falhaFechaSoNoFim);
 
 console.log(falhas ? '\nensaio-aviso-malha: ' + falhas + ' FALHA(S)' : '\nensaio-aviso-malha: tudo certo');

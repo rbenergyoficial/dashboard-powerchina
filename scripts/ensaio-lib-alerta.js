@@ -30,15 +30,20 @@ const httpsFalso = {
         // o caminho do e-mail (caso 9): o token de identidade do GitHub, a troca no Entra e o sendMail do Graph
         if (/^oidc\./.test(op.hostname || '')) resp = { value: 'id-token-de-ensaio' };
         else if (op.hostname === 'login.microsoftonline.com') resp = { access_token: 'token-graph-de-ensaio' };
-        else if (op.hostname === 'graph.microsoft.com') status = 202;
+        else if (op.hostname === 'graph.microsoft.com') { status = estado.graphFalha || 202; if (estado.graphFalha) resp = { error: 'falha de ensaio' }; }
         else if (op.method === 'GET' && /\/issues\?/.test(p) && estado.getFalha) {
           resp = { message: 'Server Error' }; status = estado.getFalha;
         } else if (op.method === 'GET' && /\/issues\?/.test(p)) {
           // paginado como a API: 100 por pagina, na ordem em que foram abertas (a mais nova primeiro)
           const pg = Number((/[?&]page=(\d+)/.exec(p) || [])[1] || 1);
-          resp = estado.issues.filter((i) => i.state === 'open').slice().reverse().slice((pg - 1) * 100, pg * 100);
+          // o estado e os rotulos (E entre eles) como a API filtra (alerta-ruido: a varredura lista as pendentes e as sem e-mail)
+          const st = (/[?&]state=(\w+)/.exec(p) || [])[1] || 'open';
+          const rots = decodeURIComponent((/[?&]labels=([^&]*)/.exec(p) || [])[1] || '').split(',').filter(Boolean);
+          resp = estado.issues.filter((i) => (st === 'all' || i.state === st) && rots.every((r) => (i.labels || []).some((l) => l.name === r)))
+            .slice().reverse().slice((pg - 1) * 100, pg * 100);
         } else if (op.method === 'POST' && /\/issues$/.test(p)) {
-          const i = { number: estado.issues.length + 1, title: body.title, state: 'open', comentarios: [] };
+          const i = { number: estado.issues.length + 1, title: body.title, body: body.body, state: 'open', comentarios: [],
+            labels: (body.labels || []).map((n) => ({ name: n })), created_at: new Date().toISOString() };
           estado.issues.push(i); resp = i; status = 201;
         } else if (op.method === 'POST' && /\/issues\/(\d+)\/comments$/.test(p)) {
           const n = Number(p.match(/\/issues\/(\d+)\//)[1]);
@@ -46,7 +51,9 @@ const httpsFalso = {
           resp = {}; status = 201;
         } else if (op.method === 'PATCH' && /\/issues\/(\d+)$/.test(p)) {
           const n = Number(p.match(/\/issues\/(\d+)$/)[1]);
-          const i = estado.issues.find((x) => x.number === n); if (i) i.state = body.state;
+          const i = estado.issues.find((x) => x.number === n);
+          if (i && body.state) { i.state = body.state; if (body.state === 'closed') i.closed_at = new Date().toISOString(); }
+          if (i && body.labels) i.labels = body.labels.map((x) => ({ name: x }));
           resp = i || {};
         }
         const res = { statusCode: status, resume() {}, on(ev, f) {
@@ -167,6 +174,127 @@ Module._load = originalLoad;
   ok(/^enviado/.test(r9.email), 'o canal diz que enviou (' + r9.email + ')');
   ok(JSON.stringify(r9).indexOf('pessoa-secreta') < 0, '🔴 o retorno do alerta nao leva o endereco');
   ok(linhas9.length > 0 && linhas9.every((l) => l.indexOf('pessoa-secreta') < 0), '🔴 a linha do log nao leva o endereco');
+
+  console.log('\n10 · alerta-ruido (15/12/2026): a issue abre na hora, o e-mail so sai do que persiste');
+  // 🔴 medido de 08 a 15/12/2026: 41 issues e 80 e-mails, mais da metade de evento curto. A politica roda contra a lib COMO ELA SOBE e
+  //    contra copias com um defeito plantado cada; cada copia tem de reprovar a checagem que o defeito quebra.
+  const ROT = (i) => (i.labels || []).map((l) => l.name);
+  const LIBSRC = require('fs').readFileSync(path.join(__dirname, 'lib-alerta.js'), 'utf8').replace(/\r\n/g, '\n');
+  const carrega = (src) => {
+    const d = require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'ensaio-lib-alerta-'));
+    const f = path.join(d, 'lib-alerta.js'); require('fs').writeFileSync(f, src);
+    Module._load = function (req, pai) { if (req === 'https' && pai && /lib-alerta\.js$/.test(pai.filename)) return httpsFalso; return originalLoad.apply(this, arguments); };
+    try { return require(f); } finally { Module._load = originalLoad; }
+  };
+  async function politica(L, silencioso) {
+    const falhou = [];
+    const chk = (c, nome) => { if (!c) falhou.push(nome); if (!silencioso) (c ? console.log('  ok  ' + nome) : console.log('  [X] ' + nome)); };
+    estado.issues = []; estado.chamadas = []; estado.graphFalha = 0; estado.getFalha = 0;
+    const log0 = console.log; if (silencioso) console.log = () => {};
+    const mails = () => estado.chamadas.filter((x) => /\/sendMail$/.test(x.caminho)).length;
+    const envelhece = (n, min) => { const i = estado.issues.find((x) => x.number === n); i.created_at = new Date(Date.now() - min * 60000).toISOString(); };
+    const num = (r) => Number(String(r.issue).replace(/\D+/g, ''));
+    try {
+      let m0 = mails();
+      const ra = await L.alerta({ tipo: 't', chave: 'p:a', titulo: 'a', assunto: 'a', corpo: 'a' });
+      chk(mails() === m0 + 1 && /^enviado/.test(ra.email), 'a · sem `emailApos_min`, o e-mail sai na hora (como antes)');
+      m0 = mails();
+      const rb = await L.alerta({ tipo: 't', chave: 'p:b', titulo: 'evento-b', assunto: 'b', corpo: 'b', emailApos_min: 60 });
+      const nb = num(rb), ib = estado.issues.find((x) => x.number === nb);
+      chk(/^abriu #/.test(rb.issue) && /^adiado/.test(rb.email) && mails() === m0 && ROT(ib).includes(L.ROT_PENDENTE),
+        'b · com prazo, a issue abre pendente e nenhum e-mail sai (' + rb.email + ')');
+      const rb2 = await L.alerta({ tipo: 't', chave: 'p:b', titulo: 'evento-b', assunto: 'b2', corpo: 'b2', emailApos_min: 60 });
+      chk(/^comentou #/.test(rb2.issue) && mails() === m0, 'b · o evento repetido antes do prazo comenta, sem e-mail');
+      const rc = await L.alerta({ tipo: 't', chave: 'p:b', titulo: 'evento-b', assunto: 'ok', corpo: 'voltou', resolve: true });
+      chk(/^fechou #/.test(rc.issue) && mails() === m0 && ROT(ib).includes(L.ROT_SEM) && !ROT(ib).includes(L.ROT_PENDENTE),
+        'c · fechar o que nunca mandou e-mail fecha calado, rotulado sem-email (' + rc.email + ')');
+      // d · amadurece pela varredura, e a normalizacao do avisado manda e-mail
+      const rd = await L.alerta({ tipo: 't', chave: 'p:d', titulo: 'd', assunto: 'd', corpo: 'd', emailApos_min: 60 });
+      const nd = num(rd); envelhece(nd, 90); m0 = mails();
+      const vd = await L.varre();
+      const id = estado.issues.find((x) => x.number === nd);
+      chk(mails() === m0 + 1 && vd.persistentes === 1 && ROT(id).includes(L.ROT_ENVIADO) && !ROT(id).includes(L.ROT_PENDENTE),
+        'd · passado o prazo, a varredura manda o e-mail e marca enviado');
+      m0 = mails();
+      await L.alerta({ tipo: 't', chave: 'p:d', titulo: 'd', assunto: 'ok', corpo: 'voltou', resolve: true });
+      chk(mails() === m0 + 1, 'd · a normalizacao do evento avisado manda e-mail');
+      // e · varredura AGRUPA: dois maduros, um novo, um que so o vigia reafirma
+      const e1 = num(await L.alerta({ tipo: 't', chave: 'p:e1', titulo: 'e1', assunto: 'e', corpo: 'e1', emailApos_min: 30 }));
+      const e2 = num(await L.alerta({ tipo: 't', chave: 'p:e2', titulo: 'e2', assunto: 'e', corpo: 'e2', emailApos_min: 30 }));
+      const e3 = num(await L.alerta({ tipo: 't', chave: 'p:e3', titulo: 'e3', assunto: 'e', corpo: 'e3', emailApos_min: 30 }));
+      const e4 = num(await L.alerta({ tipo: 't', chave: 'p:e4', titulo: 'e4', assunto: 'e', corpo: 'e4', emailApos_min: 30, reafirmar: true, soSeNova: true }));
+      envelhece(e1, 45); envelhece(e2, 31); envelhece(e3, 10); envelhece(e4, 400); m0 = mails();
+      const ve = await L.varre();
+      const R = (n) => ROT(estado.issues.find((x) => x.number === n));
+      chk(mails() === m0 + 1 && ve.persistentes === 2, 'e · dois eventos maduros saem num e-mail so (' + (mails() - m0) + ' e-mail)');
+      chk(R(e1).includes(L.ROT_ENVIADO) && R(e2).includes(L.ROT_ENVIADO), 'e · os dois maduros passam a enviado');
+      chk(R(e3).includes(L.ROT_PENDENTE), 'e · o que ainda nao venceu o prazo fica pendente');
+      chk(R(e4).includes(L.ROT_PENDENTE), 'e · o de `reafirmar` a varredura nao manda: so o vigia sabe se continua');
+      // f · reafirmado pelo proprio vigia (soSeNova) depois do prazo
+      m0 = mails();
+      const f1 = await L.alerta({ tipo: 't', chave: 'p:e4', titulo: 'e4', assunto: 'e4 de novo', corpo: 'e4', emailApos_min: 500, reafirmar: true, soSeNova: true });
+      chk(/^ja aberta #/.test(f1.issue) && mails() === m0, 'f · reafirmado antes do prazo: ja aberta, sem e-mail');
+      const f2 = await L.alerta({ tipo: 't', chave: 'p:e4', titulo: 'e4', assunto: 'e4 de novo', corpo: 'e4', emailApos_min: 300, reafirmar: true, soSeNova: true });
+      const envio = estado.chamadas.filter((x) => /\/sendMail$/.test(x.caminho)).pop();
+      chk(mails() === m0 + 1 && R(e4).includes(L.ROT_ENVIADO) && /persiste ha/.test(JSON.stringify(envio.body)),
+        'f · reafirmado depois do prazo: o e-mail sai, dizendo ha quanto tempo persiste (' + f2.email + ')');
+      const nCom = estado.issues.find((x) => x.number === e4).comentarios.length;
+      chk(nCom === 0, 'f · e o `soSeNova` continua sem comentar');
+      m0 = mails();
+      await L.alerta({ tipo: 't', chave: 'p:e4', titulo: 'e4', assunto: 'e4', corpo: 'e4', emailApos_min: 300, reafirmar: true, soSeNova: true });
+      chk(mails() === m0, 'f · avisado uma vez, o evento ja aberto nao manda de novo');
+      // h · o e-mail da varredura que falha nao muda o rotulo, e sai na rodada seguinte
+      envelhece(e3, 40); estado.graphFalha = 500; m0 = mails();
+      const vh = await L.varre();
+      chk(/^FALHOU/.test(vh.email) && R(e3).includes(L.ROT_PENDENTE), 'h · o e-mail falhou: a issue segue pendente (' + vh.email.slice(0, 40) + ')');
+      estado.graphFalha = 0;
+      const vh2 = await L.varre();
+      chk(/^enviado/.test(vh2.email) && R(e3).includes(L.ROT_ENVIADO), 'h · e a rodada seguinte manda');
+      // g · o resumo diario: o curto (b) e o pendente que ainda nao venceu; uma vez so
+      const g0 = num(await L.alerta({ tipo: 't', chave: 'p:g', titulo: 'evento-g', assunto: 'g', corpo: 'g', emailApos_min: 600 }));
+      m0 = mails();
+      const vg = await L.varre({ resumo: true });
+      const resumo = estado.chamadas.filter((x) => /\/sendMail$/.test(x.caminho)).pop();
+      const txt = JSON.stringify(resumo && resumo.body);
+      chk(mails() === m0 + 1 && vg.resumidos === 2 && /evento-b/.test(txt) && /evento-g/.test(txt),
+        'g · o resumo leva o evento curto e o pendente, num e-mail so (' + vg.resumidos + ' itens)');
+      chk(R(nb).includes(L.ROT_RESUMIDO) && R(g0).includes(L.ROT_RESUMIDO), 'g · os dois ficam rotulados resumido');
+      m0 = mails();
+      const vg2 = await L.varre({ resumo: true });
+      chk(mails() === m0 && vg2.resumidos === 0, 'g · o resumo seguinte nao repete nada');
+      // i · a consulta que falha no fechamento nao vira "nada aberto"
+      estado.getFalha = 500;
+      const ri = await L.alerta({ tipo: 't', chave: 'p:g', titulo: 'evento-g', assunto: 'x', corpo: 'x', resolve: true });
+      estado.getFalha = 0;
+      chk(/^FALHOU/.test(ri.issue), 'i · a busca que falhou no fechamento diz FALHOU, nao "nada aberto" (' + ri.issue.slice(0, 30) + ')');
+      // j · `corpoEmail` nunca e adiado: a varredura nao tem o texto privado
+      m0 = mails();
+      const rj = await L.alerta({ tipo: 't', chave: 'p:j', titulo: 'j', assunto: 'j', corpo: 'publico', corpoEmail: 'privado', emailApos_min: 60 });
+      chk(mails() === m0 + 1 && /^enviado/.test(rj.email), 'j · com `corpoEmail`, o e-mail sai na hora mesmo com prazo');
+    } catch (e) { falhou.push('excecao: ' + e.message); if (!silencioso) console.log('  [X] excecao: ' + e.message); }
+    finally { console.log = log0; }
+    return falhou;
+  }
+  const real = await politica(L9, false);
+  real.forEach(() => { mau += 1; });
+  // os plantios: cada copia quebrada TEM de reprovar a checagem que nomeia
+  const PLANTIOS = [
+    ['o adiamento desligado', 'const adiavel = espera > 0 && !acao.corpoEmail && !acao.resolve;', 'const adiavel = false;', /^b ·/],
+    ['a normalizacao do pendente com e-mail', 'if (pendente) { avisa = false; rotulos = trocaRotulo(aberta, ROT_PENDENTE, ROT_SEM);', 'if (false) { avisa = false; rotulos = trocaRotulo(aberta, ROT_PENDENTE, ROT_SEM);', /^c ·/],
+    ['a varredura sem prazo', 'idadeMin(i, agora) >= (Number(j.emailApos_min) || 0)', 'true', /^e · o que ainda/],
+    ['a varredura que manda o reafirmar', 'return !!j && !j.reafirmar && ', 'return !!j && ', /^e · o de `reafirmar`/],
+    ['um e-mail por evento na varredura', "    r.email = await emailSolto(assunto, '<b>'", "    for (const x of maduros.slice(1)) await emailSolto('x', 'x');\n    r.email = await emailSolto(assunto, '<b>'", /^e · dois eventos/],
+    ['o rotulo trocado com o e-mail falhando', "    if (/^enviado/.test(r.email)) {\n      for (const i of maduros)", "    if (true) {\n      for (const i of maduros)", /^h · o e-mail falhou/],
+    ['o resumo repetido', '.filter((i) => !temRotulo(i, ROT_RESUMIDO))', '.filter(() => true)', /^g · o resumo seguinte/],
+    ['a busca que falha vira nada aberto', "out.issue = erroBusca ? 'FALHOU: ' + erroBusca.message : 'nada aberto para fechar';", "out.issue = 'nada aberto para fechar';", /^i ·/],
+    ['o reafirmado sem e-mail', 'if (acao.soSeNova && !acao.resolve && aberta && !(avisa && pendente)) {', 'if (acao.soSeNova && !acao.resolve && aberta) {', /^f · reafirmado depois/],
+  ];
+  for (const [nome, de, para, deve] of PLANTIOS) {
+    const n = LIBSRC.split(de).length - 1;
+    if (n !== 1) { ok(false, 'plantio "' + nome + '": o trecho casou ' + n + ' vezes na lib'); continue; }
+    const caidas = await politica(carrega(LIBSRC.replace(de, para)), true);
+    ok(caidas.some((c) => deve.test(c)), 'plantio "' + nome + '" reprova: ' + (caidas.join(' | ').slice(0, 160) || 'NADA'));
+  }
 
   console.log('\n' + (mau ? '[X] ' + mau + ' problemas' : 'abrir, comentar e fechar funcionam, e o dedup segura o ruido'));
   process.exit(mau ? 1 : 0);

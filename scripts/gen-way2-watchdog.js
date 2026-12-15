@@ -36,7 +36,9 @@ const { alerta } = require('./lib-alerta');
 // carregando os minutos abriria uma issue NOVA a cada lembrete — e issue a cada lembrete ensina
 // a ignorar a issue. Com a chave fixa, o lembrete COMENTA na aberta e a normalização a FECHA.
 const EV_TELEMETRIA = { chave: 'way2:telemetria', titulo: 'Telemetria Way2 sem atualizar' };
-const EV_MEDIDOR = { chave: 'way2:medidores', titulo: 'Medidores Way2 sem comunicacao' };
+const EV_MEDIDOR = { chave: 'way2:medidor', titulo: 'Medidor Way2 sem comunicacao' };
+// um evento POR MEDIDOR (alerta-ruido, 15/12/2026): a chave e o titulo levam o ponto, que nao muda; o nome so vai no titulo
+const evMedidor = (pid, nome) => ({ chave: EV_MEDIDOR.chave + ':' + pid, titulo: EV_MEDIDOR.titulo + ' · ' + nome });
 
 // Entregue = QUALQUER canal aceitou. Antes isto era "o webhook respondeu"; com dois destinos,
 // bastar um é justamente o motivo de existir o segundo. '-' = canal não configurado.
@@ -239,6 +241,11 @@ function apiGet(query, token, timeout = 45000) {
    * sairiam 25 e-mails de uma vez. A falha sistêmica já é coberta pelo alerta acima.
    * ──────────────────────────────────────────────────────────────────────────── */
   const LIM_MED = Math.max(30, parseInt(process.env.LIMIAR_MEDIDOR_MIN || '45', 10) || 45);
+  // o e-mail do medidor: quando ele completa MEDIDOR_EMAIL_H sem dado (a issue abre aos LIM_MED; a varredura do vigia conta o resto).
+  // ⚠️ 24 h e PROPOSTA desta sessao (alerta-ruido), sem norma: o humano decide no PROMOVER (PENDENTE-HUMANO). Medido de 08 a 15/12:
+  // nenhuma queda passou de 24 h dentro da semana; com 12 h seriam 9 medidores, com 6 h, 14.
+  const MED_EMAIL_H = Math.max(1, Number(process.env.MEDIDOR_EMAIL_H || 24));
+  const MED_EMAIL_APOS = Math.max(0, MED_EMAIL_H * 60 - LIM_MED);
   st.medidores = st.medidores || {};
   if (idade != null && idade <= LIMIAR) {     // feed saudável (com dado real) -> julga medidor a medidor
     let saude = null;
@@ -256,46 +263,49 @@ function apiGet(query, token, timeout = 45000) {
       for (const m of novos) st.medidores[String(m.pid)] = { nome: m.nome, desde: m.ultima, alertado_em: null };
 
       const pendentes = Object.entries(st.medidores).filter(([pid, o]) => foraPid.has(pid) && !o.alertado_em);
-      if (pendentes.length) {
-        const lista = pendentes.map(([pid, o]) => {
-          const m = fora.find(x => String(x.pid) === pid);
-          return '<li><b>' + o.nome + '</b> (ponto ' + pid + ') — sem dado desde <b>' + fmtTs(o.desde) + '</b> · há <b>' + fmtDur(m ? m.idade_min : 0) + '</b></li>';
-        }).join('');
-        const n = pendentes.length;
+      // 🔴 UM EVENTO POR MEDIDOR (alerta-ruido, 15/12/2026). Ate aqui todos os medidores dividiam UMA issue (`way2:medidores`):
+      // o retorno de um medidor FECHAVA a issue aberta pela queda de OUTRO. E o retorno que nao achava issue aberta (fechada pelo
+      // retorno de outro, ou ainda invisivel na listagem) ficava no estado e era repetido a cada rodada, ate fechar a issue
+      // seguinte 5 min depois de aberta. Medido de 08 a 15/12: 22 issues, 12 delas "de 5 min", e TODOS os fechamentos falavam de
+      // outro medidor; as quedas de verdade duraram de 1 h 26 min a 26 h 51 min. Agora cada medidor abre e fecha a sua.
+      // O e-mail espera o medidor completar MEDIDOR_EMAIL_H sem dado: a falha e da Way2 (confirmada na plataforma dela), o dado
+      // volta quando a comunicacao volta, e o que se resolve antes vai ao resumo diario. A issue continua abrindo aos LIM_MED.
+      for (const [pid, o] of pendentes) {
+        const m = fora.find(x => String(x.pid) === pid);
         const acaoMed = {
-          tipo: 'medidor_fora', ...EV_MEDIDOR,
-          qtd: n, verificado_em: nowBRT(), contato_suporte: SUPORTE,
-          assunto: '🟠 ' + (n === 1 ? 'Medidor Way2 sem comunicação' : n + ' medidores Way2 sem comunicação') + ' · Mauriti',
-          corpo: '<b>' + (n === 1 ? 'Um medidor parou' : n + ' medidores pararam') + ' de enviar dados para a Way2.</b><br><br>'
-            + '<ul>' + lista + '</ul>'
+          tipo: 'medidor_fora', ...evMedidor(pid, o.nome),
+          ponto: Number(pid), verificado_em: nowBRT(), contato_suporte: SUPORTE, emailApos_min: MED_EMAIL_APOS,
+          assunto: '🟠 Medidor Way2 sem comunicação · ' + o.nome + ' · Mauriti',
+          corpo: '<b>O medidor ' + o.nome + ' (ponto ' + pid + ') parou de enviar dados para a Way2.</b><br><br>'
+            + 'Sem dado desde <b>' + fmtTs(o.desde) + '</b> (' + fmtDur(m ? m.idade_min : 0) + ' na verificação de ' + fmtTs(nowBRT()) + ').<br>'
             + 'O restante da telemetria do complexo está <b>normal</b> (' + saude.resumo.ok + ' de ' + saude.resumo.total + ' medidores saudáveis) — '
             + 'ou seja, <b>não é queda geral da Way2</b>, é medidor específico.<br><br>'
             + '➡ <b>AÇÃO: verificar o medidor em campo</b> e, se necessário, acionar o suporte Way2 — ' + SUPORTE
-            + '<br><br><i>(Alerta automático · watchdog Mauriti · limiar ' + LIM_MED + ' min)</i>',
+            + '<br><br><i>(Alerta automático · watchdog Mauriti · registro aos ' + LIM_MED + ' min sem dado · e-mail com ' + MED_EMAIL_H + ' h)</i>',
         };
         const ok = entregou(await alerta(acaoMed));
-        console.log('ALERTA medidor · ' + acaoMed.assunto + (ok ? '' : '  <- NENHUM CANAL ACEITOU'));
-        if (ok) for (const [pid] of pendentes) st.medidores[pid].alertado_em = nowBRT();
+        console.log('ALERTA medidor · ' + o.nome + (ok ? '' : '  <- NENHUM CANAL ACEITOU'));
+        if (ok) st.medidores[pid].alertado_em = nowBRT();
       }
 
-      // RETORNOS (estava avisado, voltou a reportar)
+      // RETORNOS (estava avisado, voltou a reportar): cada um fecha a SUA issue
       const voltaram = Object.entries(st.medidores).filter(([pid, o]) => !foraPid.has(pid) && o.alertado_em);
-      if (voltaram.length) {
-        const lista = voltaram.map(([pid, o]) => {
-          const dur = o.desde ? ageMin(o.desde) : 0;
-          return '<li><b>' + o.nome + '</b> (ponto ' + pid + ') — ficou fora <b>' + fmtDur(dur) + '</b>, desde ' + fmtTs(o.desde) + '</li>';
-        }).join('');
-        const acaoOk = {
-          tipo: 'medidor_normalizado', ...EV_MEDIDOR, resolve: true,
-          qtd: voltaram.length, verificado_em: nowBRT(),
-          assunto: '✅ ' + (voltaram.length === 1 ? 'Medidor Way2 NORMALIZADO' : voltaram.length + ' medidores Way2 NORMALIZADOS') + ' · Mauriti',
-          corpo: '<b>' + (voltaram.length === 1 ? 'O medidor voltou' : 'Os medidores voltaram') + ' a enviar dados.</b><br><br><ul>' + lista + '</ul>'
-            + '<i>(Alerta automático · watchdog Mauriti)</i>',
-        };
-        const ok = entregou(await alerta(acaoOk));
-        console.log('ALERTA medidor normalizado · ' + acaoOk.assunto + (ok ? '' : '  <- NENHUM CANAL ACEITOU'));
-        if (ok) for (const [pid] of voltaram) delete st.medidores[pid];
+      for (const [pid, o] of voltaram) {
+        const dur = o.desde ? ageMin(o.desde) : 0;
+        const r = await alerta({
+          tipo: 'medidor_normalizado', ...evMedidor(pid, o.nome), resolve: true,
+          ponto: Number(pid), verificado_em: nowBRT(), duracao_min: Math.round(dur),
+          assunto: '✅ Medidor Way2 NORMALIZADO · ' + o.nome + ' · Mauriti · ficou fora ' + fmtDur(dur),
+          corpo: '<b>O medidor ' + o.nome + ' (ponto ' + pid + ') voltou a enviar dados.</b><br><br>'
+            + 'Ficou fora <b>' + fmtDur(dur) + '</b>, desde ' + fmtTs(o.desde) + '.<br><br><i>(Alerta automático · watchdog Mauriti)</i>',
+        });
+        // com a chave por medidor, "nada aberto" quer dizer que a issue DESTE medidor ja nao existe: o evento acabou. Antes isso
+        // ficava no estado e fechava a issue de outro medidor na rodada seguinte.
+        const acabou = entregou(r) || r.issue === 'nada aberto para fechar';
+        console.log('ALERTA medidor normalizado · ' + o.nome + ' · ' + r.issue + (acabou ? '' : '  <- NENHUM CANAL ACEITOU'));
+        if (acabou) delete st.medidores[pid];
       }
+
       // medidor que voltou mas nunca chegou a ser avisado: limpa sem e-mail
       for (const [pid, o] of Object.entries(st.medidores)) if (!foraPid.has(pid) && !o.alertado_em) delete st.medidores[pid];
 
