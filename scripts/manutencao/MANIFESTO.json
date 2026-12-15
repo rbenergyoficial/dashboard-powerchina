@@ -34,8 +34,8 @@
   },
   {
    "arquivo": "scripts/manutencao/ensaio/ensaio.js",
-   "sha256": "afb1f75dfe2544033c49f621d7786749c7c3cf5a2018211f24b9ceb89b7dfd76",
-   "bytes": 33264
+   "sha256": "be1749e2279be296a198394d5acaf0c2a2c9cf0160dacb357c1295dd85df994e",
+   "bytes": 34453
   },
   {
    "arquivo": "scripts/manutencao/envio/programacao_envio.js",
@@ -109,8 +109,8 @@
   },
   {
    "arquivo": "scripts/manutencao/gerador/retrato_le.js",
-   "sha256": "3fd2f30a1d219db5c4aea5081144e67aef182878a52cd95923d6b2aa8115fe05",
-   "bytes": 2644
+   "sha256": "a69490b11613a381129e7c34a46267efc6c024ee87ef7e13733b2063b9bc7ee8",
+   "bytes": 3156
   }
  ]
 }

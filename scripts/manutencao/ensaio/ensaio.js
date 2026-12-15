@@ -182,9 +182,16 @@ const plantio = (nome, falhas, tipo) => { const pegou = falhas.filter((f) => f.i
   const le = (txt, dia, hm) => RL.le(txt, ms(dia, hm)), sx = ms('2026-11-27', '16:05');
   const l1 = le(retr(sx), '2026-11-27', '16:30');
   ok('retrato gravado na sexta 16:05 e lido 16:30: serve, com as ' + doRetrato.length + ' linhas', l1.lido && l1.linhas.length === doRetrato.length && l1.motivo === 'ok');
-  ok('gravado na sexta 07:31: serve na sexta à tarde, no sábado e até a segunda 07:40 (tolerância do timer)', le(retr(ms('2026-11-27', '07:31')), '2026-11-27', '16:30').lido && le(retr(ms('2026-11-27', '07:31')), '2026-11-28', '10:00').lido && le(retr(ms('2026-11-27', '07:31')), '2026-11-30', '07:40').lido);
+  ok('gravado na sexta 06:51: serve na sexta à tarde, no sábado e até a segunda 07:15 (tolerância do timer)', le(retr(ms('2026-11-27', '06:51')), '2026-11-27', '16:30').lido && le(retr(ms('2026-11-27', '06:51')), '2026-11-28', '10:00').lido && le(retr(ms('2026-11-27', '06:51')), '2026-11-30', '07:15').lido);
   ok('retrato de quinta lido na sexta à tarde: VELHO, a Programação conta como não lida e nenhuma linha passa', (() => { const r = le(retr(ms('2026-11-26', '18:00')), '2026-11-27', '16:30'); return !r.lido && r.motivo === 'velho' && r.linhas.length === 0; })());
-  ok('retrato de sexta lido na segunda 08:05 (a gravação das 07:30 de segunda não veio): VELHO', le(retr(ms('2026-11-27', '17:00')), '2026-11-30', '08:05').motivo === 'velho');
+  ok('retrato de sexta lido na segunda 07:25 e 08:05 (a gravação das 06:50 de segunda não veio): VELHO', le(retr(ms('2026-11-27', '17:00')), '2026-11-30', '07:25').motivo === 'velho' && le(retr(ms('2026-11-27', '17:00')), '2026-11-30', '08:05').motivo === 'velho');
+  /* manutencao-retrato-0650 (15/12/2026): o timer do servidor grava às 06:50 desde 09/12; o leitor das 07:30 dava VELHO a toda rodada de dia útil */
+  ok('a hora agendada do leitor é a do timer do servidor (06:50 de Brasília)', RL.HORA === '06:50', RL.HORA);
+  { const real = retr(ms('2026-12-15', '06:50')), r = le(real, '2026-12-15', '08:13');
+    ok('gravado pelo timer às 06:50 de terça e lido às 08:13 (a rodada de 15/12): serve', r.lido && r.motivo === 'ok', r.motivo);
+    ok('o mesmo retrato segue servindo às 21:13 de terça e às 05:40 de quarta, antes do timer seguinte', le(real, '2026-12-15', '21:13').lido && le(real, '2026-12-16', '05:40').lido);
+    if (!RL.le(real, ms('2026-12-15', '08:13'), '07:30').lido) { nPl += 1; console.log('  ok   plantio reprovado · o leitor das 07:30 acha VELHO o retrato das 06:50 (o vermelho de 14 e 15/12)'); } else ruins.push('plantio leitor das 07:30');
+    ok('o retrato de segunda lido na terça depois do timer: VELHO (a hora nova não afrouxa a idade)', le(retr(ms('2026-12-14', '06:50')), '2026-12-15', '08:13').motivo === 'velho'); }
   ok('retrato com "@" (e-mail), com campo de fora, de outra versão, ilegível, ausente ou com hora no futuro: não serve',
     le(retr(sx, {}, doRetrato.concat([{ atividade: 'X', equipe_nomes: ['alguem@exemplo.invalid'] }])), '2026-11-27', '16:30').motivo === 'com_email'
     && le(retr(sx, {}, doRetrato.concat([{ atividade: 'X', sugestao: { pessoas: [] } }])), '2026-11-27', '16:30').motivo === 'campo_fora'
