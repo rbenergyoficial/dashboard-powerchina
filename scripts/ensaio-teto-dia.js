@@ -49,8 +49,11 @@ barra('sem o instante lido', 100, null, null);
 
 // A NOITE (PROMOVER dia-noite-encolhe). Os numeros da regra sao medidos e a lib diz de onde vem; o ensaio prende cada um.
 const qn = (a, b, nome) => { if (Math.abs(a - b) > 1e-6) f.push(nome + ': ' + a + ' (esperava ' + b + ')'); };
-qn(L.CONSUMO_MAX_MW, 2.494, 'consumo maximo do complexo (400 dias do portal_eletrico, 27/03/2026 18:00)');
-qn(L.FOLGA_MWH, 2.494 * 5 / 60, 'folga = uma amostra de 5 min do consumo maximo');
+// 3,5 MW desde a SE de 08/12/2026 (filtros e reatores energizados, PE-RN-MTD-2026-0235): o pior instante medido na Way2, 2,86 MW
+// em 14/12/2026 23:35, com ~20 % de margem (PROMOVER teto-consumo-noturno). Era 2,494 (400 dias do portal_eletrico, 27/03/2026).
+const CMAX = 3.5;
+qn(L.CONSUMO_MAX_MW, CMAX, 'consumo maximo do complexo (Way2 6196+6197, pior instante 2,86 MW em 14/12/2026 23:35, com margem)');
+qn(L.FOLGA_MWH, CMAX * 5 / 60, 'folga = uma amostra de 5 min do consumo maximo');
 qn(L.DEFASAGEM_MIN, 10, 'defasagem trafos x 6233 (54 de 56 rodadas de 07 a 09/10/2026)');
 
 // Casos REAIS de 08 e 09/10/2026. Publicado 1.992,81 ate 19:20 e 1.976,28 ate 18:20 (executivo.json). Relido no snapshot final
@@ -80,17 +83,17 @@ passa('09/10/2026 23:45, trecho real relido pela lib', Math.round(acumuladoAte(S
 const F = L.FOLGA_MWH;
 passa('relido abaixo do publicado por 0,9 da folga', 1989.7, 1990, '19:30', { mwh: 1990 - 0.9 * F, em: '19:20' });
 barra('relido abaixo do publicado por 1,1 da folga (o passado perdeu energia)', 1999, 1990, '19:30', { mwh: 1990 - 1.1 * F, em: '19:20' }, PASSADO);
-const piso = 1990 - F - 2.494 * (21 * 60 + 30 + 10 - (19 * 60 + 20)) / 60;   // relido 1990 as 19:20, novo ate 21:30 (+10 min)
-passa('cauda no piso + 0,01 (2,494 MW x 2 h 20)', piso + 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' });
+const piso = 1990 - F - CMAX * (21 * 60 + 30 + 10 - (19 * 60 + 20)) / 60;   // relido 1990 as 19:20, novo ate 21:30 (+10 min)
+passa('cauda no piso + 0,01 (3,5 MW x 2 h 20)', piso + 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' });
 barra('cauda no piso - 0,01', piso - 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' }, CAUDA);
 // com o corte novo conhecido (o remendo sempre o tem), a cauda vai ate ELE, nao ate `ate` + 10 min
-const pisoC = 1990 - F - 2.494 * (21 * 60 + 20 - (19 * 60 + 20)) / 60;      // relido 1990 as 19:20, corte novo 21:20
-passa('cauda ate o corte novo, no piso + 0,01 (2,494 MW x 2 h)', pisoC + 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' }, '21:20');
+const pisoC = 1990 - F - CMAX * (21 * 60 + 20 - (19 * 60 + 20)) / 60;      // relido 1990 as 19:20, corte novo 21:20
+passa('cauda ate o corte novo, no piso + 0,01 (3,5 MW x 2 h)', pisoC + 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' }, '21:20');
 barra('cauda ate o corte novo, no piso - 0,01', pisoC - 0.01, 1990, '21:30', { mwh: 1990, em: '19:20' }, CAUDA, '21:20');
 
 // um dia FORJADO, kW de 5 min, com os dois trafos DIFERENTES (um ensaio com series iguais nao sabe que ponto entrou na soma):
 // TR1 sino de 90 MW e consumo de 1.350 kW, TR2 sino de 76 MW e consumo de 1.100 kW. Os 2,45 MW da noite ficam acima do
-// limiar em que a metade de tras da janela decide (folga / 10 min = 1,25 MW) e abaixo do consumo maximo da regra (2,494).
+// limiar em que a metade de tras da janela decide (folga / 10 min = 1,75 MW com 3,5) e abaixo do consumo maximo da regra (3,5).
 const DIA = '2026-10-08';
 const inst = []; for (let m = 5; m <= 1440; m += 5) inst.push(m);
 const carimbo = (m) => (m === 1440 ? '2026-10-09T00:00:00' : DIA + 'T' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00');
@@ -234,10 +237,47 @@ if (ccO.corte !== '10:00' || ccO.snap.dados[0].valores[1].valor !== null || ccO.
 [['snapshot 5 min', '18:10', '18:10'], ['rodada completa', '18:10', '18:10'], [undefined, '18:10', null], ['EneatLiquida', '18:10', null], ['rodada completa', null, null], ['rodada completa', '18h10', null]]
   .forEach(([fonte, c, esp]) => { if (corteGravado({ liq_fonte: fonte, liq_corte: c }) !== esp) f.push('corteGravado · ' + fonte + ' ' + c + ': esperava ' + esp); });
 
+// A SE NOVA (PROMOVER teto-consumo-noturno). Filtros e reatores energizados desde 08/12/2026; desde 14/12 ~19:00 a noite consome
+// 2,3-2,9 MW, acima do consumo maximo antigo (2,494). Dois casos REAIS, kW de 5 min de cada trafo lidos de hist/way2_DIA.json (3 casas):
+// (a) 15/12/2026 00:15 (run 49454113759 e as ~90 seguintes ate 11:13): o remendo das 00:10 gravou 0 MWh "ate 00:10" com os trafos
+//     ainda vazios (corte nulo: a linha cai na janela). A rodada seguinte achou os trafos em 00:05 e 00:10; a janela (00:05 a 00:20)
+//     releu a 1a amostra, -2.586,9 kW = -0,216 MWh, abaixo de 0 - 0,208 (a folga antiga): "ENCOLHEU (publicado 0, relido -0.22 ate
+//     00:05)", a cada 5 min, porque o publicado nao anda mais.
+const D15 = '2026-12-15';
+const K15 = { 6196: [-1299.911, -1296.074], 6197: [-1287.037, -1282.626] };
+const S15 = [6196, 6197].map((k) => K15[k].map((v, i) => ({ data: D15 + 'T00:' + String(5 + 5 * i).padStart(2, '0') + ':00', valor: v })));
+const rel15 = relidoDoPublicado(S15, D15, '00:10', corteGravado({ liq_fonte: 'snapshot 5 min', liq_corte: null }));
+if (!rel15 || rel15.em !== '00:05' || Math.abs(rel15.mwh - (-1299.911 - 1287.037) * 5 / 60000) > 1e-9) f.push('15/12: a janela devia reler a 1a amostra, 00:05 (' + JSON.stringify(rel15) + ')');
+passa('15/12/2026 00:15: publicado 0 com os trafos vazios, a 1a amostra da noite (2,59 MW) relida pela janela',
+  Math.round(acumuladoAte(S15, D15, '00:10') * 100) / 100, 0, '00:15', rel15, corteTrafos(S15, D15));
+// (b) 14/12/2026, a noite mais consumida: de 22:45 a 24:00 os trafos perderam 3,552 MWh (2,84 MW de media, o pico de 2,860 MW as
+//     23:35). Publicado no corte 22:40 (o remendo) e relido exato; o dia inteiro no fechamento de ontem: a cauda passou do piso
+//     antigo (3.001,28 - 0,21 - 2,494 x 1 h 20 = 2.997,75; o dia deu 2.997,73) por 0,02 MWh, e a guarda antiga deixava ontem aberto.
+const D14 = '2026-12-14';
+const K14 = { 6196: [-1280.731, -1312.46, -1345.732, -1353.362, -1385.035, -1362.426, -1325.523, -1347.995, -1379.705, -1406.944, -1434.495, -1336.751, -1269.266, -1277.995, -1304.411, -1297.156],
+  6197: [-1264.101, -1297.078, -1332.485, -1339.399, -1372.662, -1350.582, -1312.196, -1335.906, -1368.876, -1397.075, -1425.155, -1324.26, -1254.067, -1263.127, -1288.859, -1282.792] };
+const ATE_2240 = { 6196: 1524.615931, 6197: 1476.663419 };   // MWh ate 22:40, cada trafo, no snapshot final de 14/12
+const s14 = (k) => [{ data: D14 + 'T12:00:00', valor: ATE_2240[k] * 12000 }].concat(K14[k].map((v, i) => {
+  const m = 22 * 60 + 45 + 5 * i;
+  return { data: m >= 1440 ? '2026-12-15T00:00:00' : D14 + 'T' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00', valor: v };
+}));
+const S14 = [s14(6196), s14(6197)];
+const pico14 = Math.max.apply(null, K14[6196].map((v, i) => -(v + K14[6197][i])));
+if (Math.abs(pico14 - 2859.65) > 0.01) f.push('14/12: o pico do trecho devia ser 2.859,65 kW (' + pico14 + ')');
+if (pico14 / 1000 > L.CONSUMO_MAX_MW) f.push('14/12: o pico medido (' + pico14 + ' kW) acima do consumo maximo da regra');
+const pub14 = Math.round(acumuladoAte(S14, D14, '22:40') * 100) / 100, dia14 = Math.round(acumuladoAte(S14, D14, '00:00') * 100) / 100;
+qn(dia14, 2997.73, '14/12: o dia inteiro (o fechamento de ontem do log das 00:15 de 15/12)');
+passa('14/12/2026: fechamento de ontem, publicado no corte 22:40, a noite de 2,84 MW ate 24:00', dia14, pub14, '00:00',
+  relidoDoPublicado(S14, D14, '22:50', corteGravado({ liq_fonte: 'snapshot 5 min', liq_corte: '22:40' })), corteTrafos(S14, D14));
+// e o consumo de 2,86 MW SUSTENTADO de 19:00 a 24:00 (o pior instante medido, a noite inteira): cabe com folga na regra nova
+// (0,29 + 3,5 x 5 h) e a antiga recusava (0,21 + 2,494 x 5 h = 12,68 contra 14,30). Uma noite de 4 MW (acima da regra) reprova.
+passa('2,86 MW sustentados de 19:00 a 24:00 (o pior instante de 14/12, a noite inteira)', 2500 - 2.86 * 5, 2500, '00:00', { mwh: 2500, em: '19:00', exato: true }, '00:00');
+barra('4 MW sustentados de 19:00 a 24:00 (acima do consumo maximo)', 2500 - 4 * 5 - F - 0.01, 2500, '00:00', { mwh: 2500, em: '19:00', exato: true }, CAUDA, '00:00');
+
 // a guarda ANTIGA, para registro: com os dias de outubro ate 04/10, ela recusava o caso real (o defeito que motivou o lote)
 const antiga = (novo, outros) => novo > Math.max.apply(null, outros) * 1.25;
 if (!antiga(3153.88, [2456.66, 1478.56, 759.49, 828.02])) f.push('a guarda antiga devia recusar o caso de 05/10 (o ensaio nao reproduz o defeito)');
 
 if (f.length) { console.error('REPROVADO:\n  ' + f.join('\n  ')); process.exit(1); }
 console.log('ensaio-teto-dia: TUDO PASSOU · teto as 18:10 = ' + tetoDia('18:10').toFixed(2) + ' MWh · ' + nPassa + ' casos passam · ' + nBarra
-  + ' defeitos reprovam · a guarda antiga recusava o 05/10 · a noite real de 08 e 09/10 passa · acumulado = rollupDia');
+  + ' defeitos reprovam · a guarda antiga recusava o 05/10 · a noite real de 08 e 09/10 passa · a SE nova (15/12 00:15 e 14/12 ate 24:00) passa · acumulado = rollupDia');

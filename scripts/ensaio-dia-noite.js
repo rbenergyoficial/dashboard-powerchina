@@ -31,8 +31,8 @@ const ENT = ['Complexo', 'PPA', 'ML', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 
 
 // o dia forjado, kW de 5 min, com os dois trafos DIFERENTES: um gerador que relesse 6196+6196 ou 6197+6197 passaria com series
 // iguais (revisor RE-101). TR1 sino de 90 MW e consumo de 1.350 kW, TR2 sino de 76 MW e consumo de 1.100 kW: os 2,45 MW da
-// noite ficam acima do limiar em que a metade de tras da janela decide (folga / 10 min = 1,25 MW; RE-102) e abaixo do
-// consumo maximo da regra (2,494).
+// noite ficam acima do limiar em que a metade de tras da janela decide (folga / 10 min = 1,75 MW com 3,5; RE-102) e abaixo do
+// consumo maximo da regra (3,5).
 const PICO = { 1: 90000, 2: 76000 }, NOITE = { 1: -1350, 2: -1100 };
 const pot = (k, m) => (m > 360 && m < 1080 ? PICO[k] * Math.sin(Math.PI * (m - 360) / 720) : NOITE[k]);
 const proximo = (d) => new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10);
@@ -201,13 +201,14 @@ grava('noite: a fonte nao avancou, corte igual ao gravado', snapshot(T(21, 0), T
 grava('noite: 5 min depois, alinhado', snapshot(T(21, 5), T(21, 5)), executivo(acum(T(21, 0)), '21:00', '21:00'), acum(T(21, 5)), '21:05', '21:05');
 // 4) o que a guarda existe para recusar
 recusa('leitura torta: o TR2 zerado das 12:00 as 12:55, de noite', snapshot(T(21, 20), T(21, 30), null, (m, p) => (m >= 720 && m <= 775 ? 0 : p)), executivo(acum(T(19, 10)), '19:20', '19:10'), PASSADO);
-// a cauda mede ate o CORTE novo (21:20), nao ate o `ate` + 10 (21:50): queda de 5,98 MWh desde 19:10 (2,45 MW de consumo e 8 MW a
-// mais no TR1 das 21:00) passa do piso pelo corte (0,21 + 2,494 x 2 h 10 = 5,61) e caberia no piso pelo `ate` (6,86)
+// a cauda mede ate o CORTE novo (21:20), nao ate o `ate` + 10 (21:50): queda de 8,64 MWh desde 19:10 (2,45 MW de consumo e 40 MW a
+// mais no TR1 das 21:00) passa do piso pelo corte (0,29 + 3,5 x 2 h 10 = 7,88) e caberia no piso pelo `ate` (0,29 + 3,5 x 2 h 40 =
+// 9,63). Com o consumo maximo de 2,494 eram 8 MW a mais (5,98 contra 5,61 e 6,86): PROMOVER teto-consumo-noturno
 // de dia a perda no passado tem de ser menor que um passo de geracao, senao um relido lido um passo depois a esconderia (RE-201)
 recusa('dia: o TR1 das 11:00 zerado (perda de 7,2 MWh), corte gravado 13:00', snapshot(T(13, 30), T(13, 40), (m, p) => (m === T(11, 0) ? 0 : p)), executivo(acum(T(13, 0)), '13:10', '13:00'), PASSADO);
 recusa('noite: o snapshot novo recuou UM passo (o ultimo instante perdido nos dois trafos)', snapshot(T(20, 55), T(21, 5)), executivo(acum(T(21, 0)), '21:10', '21:00'), /RECUOU/);
 recusa('noite: o snapshot novo recuou meia hora antes do corte gravado', snapshot(T(20, 30), T(20, 40)), executivo(acum(T(21, 0)), '21:10', '21:00'), /RECUOU/);
-recusa('cauda: queda acima do consumo maximo ate o corte novo (trafos 20 min atras)', snapshot(T(21, 20), T(21, 40), (m, p) => (m === T(21, 0) ? p - 8000 : p)), executivo(acum(T(19, 10)), '19:20', '19:10'), CAUDA);
+recusa('cauda: queda acima do consumo maximo ate o corte novo (trafos 20 min atras)', snapshot(T(21, 20), T(21, 40), (m, p) => (m === T(21, 0) ? p - 40000 : p)), executivo(acum(T(19, 10)), '19:20', '19:10'), CAUDA);
 recusa('cauda torta: o TR1 das 21:00 em W lido como kW',snapshot(T(23, 35), T(23, 45), (m, p) => (m === T(21, 0) ? -600000 : p)), executivo(acum(T(19, 10)), '19:20', '19:10'), CAUDA);
 
 // 6) O DIA DE ONTEM (fecha-ontem). Ontem 07/10 publicado pelo remendo da noite (`parcial`, encerrado pela rodada completa, corte
@@ -318,6 +319,30 @@ ontemCaso('HTTP 500 no snapshot de ontem estoura', execComOntem(), { [ONTEM]: { 
   const e = executivo(null, null);
   e.serie_dia_ufv.forEach((x) => { if (x.dia === DIA) { x.parcial = 0; x.liq_mwh = null; x.ate = null; } });
   grava('dia: hoje vindo da linha-reserva da rodada completa', snapshot(T(12, 5), T(12, 5)), e, acum(T(12, 5)), '12:05', '12:05');
+})();
+
+// 7) A SE NOVA (PROMOVER teto-consumo-noturno). Caso REAL de 15/12/2026, run 49454113759 (00:20 BRT) e ~90 seguintes ate 11:13: o
+//    remendo das 00:10 gravou 0 MWh "ate 00:10" com os trafos ainda vazios (corte nulo); a rodada seguinte achou os trafos em 00:05 e
+//    00:10 (kW de hist/way2_2026-12-15.json, 3 casas) e o 6233 em 00:15. A janela releu a 1a amostra da noite, 2,59 MW = -0,216 MWh,
+//    abaixo da folga do consumo maximo antigo (0,208): "ENCOLHEU (publicado 0, relido -0.22 ate 00:05)" e exit 1. Com os filtros e
+//    reatores energizados (08/12/2026) a noite consome 2,3-2,9 MW: o gerador tem de gravar -0,43 ate 00:15, corte 00:10.
+(() => {
+  const H = '2026-12-15', O = '2026-12-14';
+  const ser = (vs) => vs.map((v, i) => ({ data: H + 'T00:' + String(5 + 5 * i).padStart(2, '0') + ':00', valor: v }));
+  const snap = { dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: ser([-1299.911, -1296.074]) },
+    { pontoId: 6197, nomeGrandeza: 'Demat', valores: ser([-1287.037, -1282.626]) },
+    { pontoId: 6233, nomeGrandeza: 'Demat', valores: ser([-1985.009, -1976.547, -1988.262]) }] };
+  const e = { mes_atual: '2026-12', manchete_ufv: [], serie_dia_ufv: ENT.map((u) => ({ mes: '2026-12', dia: H, dia_num: 15, ufv: u, liq_mwh: 0,
+    liq_hoje_mwh: 0, liq_fechada_mwh: null, parcial: 1, ate: '00:10', liq_corte: null, liq_fonte: 'snapshot 5 min' })) };
+  julgados++;
+  const r = roda(snap, e, null, { [O]: { status: 404 } }, H);
+  const esp = Math.round((-1299.911 - 1296.074 - 1287.037 - 1282.626) * 5 / 60 / 1000 * 100) / 100;   // -0,43
+  if (r.status !== 0 || !r.gravado) { f.push('15/12/2026 00:15 (SE nova): devia GRAVAR · exit ' + r.status + ' · ' + motivo(r)); return; }
+  const cx = r.gravado;
+  if (cx.liq_mwh !== esp || cx.ate !== '00:15' || cx.liq_corte !== '00:10' || cx.liq_fonte !== 'snapshot 5 min') {
+    f.push('15/12/2026 00:15 (SE nova): gravou ' + cx.liq_mwh + ' ate ' + cx.ate + ' corte ' + cx.liq_corte + ' (esperava ' + esp + ' ate 00:15, corte 00:10)');
+  }
+  if (linhasDe(r, H).length !== 12) f.push('15/12/2026 00:15 (SE nova): ' + linhasDe(r, H).length + ' linhas de hoje');
 })();
 
 // 5) a LEITURA do snapshot: so o 404 e ausencia (verde, nada gravado); qualquer outra falha estoura (RE-007)

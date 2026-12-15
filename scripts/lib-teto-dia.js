@@ -28,9 +28,16 @@
 //
 // Os numeros, todos MEDIDOS:
 //  - DEFASAGEM_MIN = 10: a defasagem acima, so para a janela.
-//  - CONSUMO_MAX_MW = 2,494. O maior consumo do complexo (6196+6197 negativo) num instante de 5 min em 400 dias de
-//    hist/portal_eletrico_DIA.json (05/09/2025 a 09/10/2026): 27/03/2026 18:00. A mediana do pior instante de cada dia e 1,07.
-//  - FOLGA_MWH = uma amostra de 5 min desse consumo (0,21 MWh): o que um trafo um instante a frente do outro (a guarda de
+//  - CONSUMO_MAX_MW = 3,5 (PROMOVER teto-consumo-noturno, 15/12/2026). Era 2,494: o maior consumo do complexo (6196+6197
+//    negativo) num instante de 5 min em 400 dias de hist/portal_eletrico_DIA.json (05/09/2025 a 09/10/2026, 27/03/2026 18:00).
+//    🔴 A SE MUDOU: desde 08/12/2026 os filtros harmonicos e os bancos de reatores ficam energizados em operacao permanente
+//    (PE-RN-MTD-2026-0235 e RTM-MTD-2026-0236), e o consumo da noite subiu em dois degraus. Medido nos snapshots da Way2
+//    (hist/way2_DIA.json, 6196+6197, noite de 18:30 a 05:00): mediana 0,93-1,13 MW e pior instante <= 1,31 MW de 15/11 a 07/12
+//    (29/11 teve 1,80); 1,39-1,54 MW e pior 1,55-1,77 MW de 08 a 13/12; desde 14/12 ~19:00, 2,27-2,37 MW e pior 2,86 MW
+//    (14/12 23:35). Com 2,494 a folga (0,208 MWh) ficou menor que UMA amostra da noite (15/12 00:05: 2,587 MW = 0,216 MWh) e a
+//    guarda recusou ~90 rodadas do way2-recent ("publicado 0, relido -0,22 ate 00:05", dia em curso parado de 00:10 a 11:13).
+//    3,5 = o pior instante medido (2,86) com ~20 % de margem, arredondado a 0,5 MW.
+//  - FOLGA_MWH = uma amostra de 5 min desse consumo (0,29 MWh): o que um trafo um instante a frente do outro (a guarda de
 //    cobertura deixa 1) muda na soma relida, de noite.
 // E tres recusas: o relido abaixo do publicado menos a folga (leitura torta: o passado perdeu energia); o valor novo abaixo
 // do relido menos o consumo maximo no tempo ate o corte novo (cauda torta: sinal, escala, pico espurio); e o corte novo ANTES
@@ -41,7 +48,7 @@
 const OUTORGA = 343.77;      // MW
 const INICIO_MIN = 5 * 60;   // 05:00: antes disso nao ha geracao (medido: a primeira, 05:10)
 const DEFASAGEM_MIN = 10;    // o corte dos trafos no publicado, contra o `ate` do 6233 (medido, ver acima)
-const CONSUMO_MAX_MW = 2.494;                      // o maior consumo do complexo num instante (medido, ver acima)
+const CONSUMO_MAX_MW = 3.5;                        // o consumo maximo do complexo com a SE de 08/12/2026 (medido, ver acima)
 const FOLGA_MWH = CONSUMO_MAX_MW * 5 / 60;         // uma amostra de 5 min desse consumo
 
 const minutos = (ate) => (ate === '00:00' || ate === '24:00') ? 1440 : (+String(ate).slice(0, 2)) * 60 + (+String(ate).slice(3, 5));
@@ -128,7 +135,7 @@ function guardaDia(novo, antes, ate, relido, corteNovo) {
   const piso = relido.mwh - FOLGA_MWH - CONSUMO_MAX_MW * horas;
   if (novo < piso) {
     return 'dia em curso caiu mais que o consumo maximo (' + relido.mwh.toFixed(2) + ' ate ' + relido.em + ' -> ' + novo + ' ate ' + (corteNovo || ate)
-      + ', piso ' + piso.toFixed(2) + ': 2,494 MW x ' + horas.toFixed(2) + ' h)';
+      + ', piso ' + piso.toFixed(2) + ': ' + String(CONSUMO_MAX_MW).replace('.', ',') + ' MW x ' + horas.toFixed(2) + ' h)';
   }
   return null;
 }
