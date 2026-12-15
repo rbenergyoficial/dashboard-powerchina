@@ -91,6 +91,20 @@ def dados_curva(dia='2026-11-08'):
     return w2, iq
 
 
+def dados_madrugada(dia='2026-11-08'):
+    """o dia de `dados_curva` com a madrugada que o eixo do gráfico (05:00 a 19:00) não mostra: os trafos consomem 1 MW cada de 00:05 a 05:55
+    (o 6197 sem leitura às 03:00); o último registro da VÉSPERA (rótulo 00:00 do próprio dia) a -900 MW em cada trafo, que não é do dia; a
+    medição depois da folha (17:35 a 18:00) a 50 MW; e o circuito do M7 (6215): -0,1 MW na madrugada e 10 MW de 06:00 a 17:30"""
+    w2, iq = dados_curva(dia)
+    v = lambda m, kw: {'data': f'{dia}T{m // 60:02d}:{m % 60:02d}:00', 'valor': kw, 'qualidade': 0}
+    for s in w2['dados']:
+        noite = [v(m, -1000.0) for m in range(5, 360, 5) if not (s['pontoId'] == 6197 and m == 180)]
+        s['valores'] = [v(0, -900000.0)] + noite + s['valores'] + [v(m, 50000.0) for m in range(1055, 1081, 5)]
+    w2['dados'].append({'nomeGrandeza': 'Demat', 'pontoId': 6215,
+                        'valores': [v(m, -100.0) for m in range(5, 360, 5)] + [v(m, 10000.0) for m in range(360, 1051, 5)]})
+    return w2, iq
+
+
 def catalogo_rd():
     """o mês fechado (outubro) com um RD bom, um com texto que a guarda recusa, um sem o blob do PDF e uma entrada que nem é documento"""
     pdfs = [{'idioma': 'pt', 'blob': 'acervo/pdf/a.pdf'}, {'idioma': 'en', 'blob': 'acervo/pdf/a_EN.pdf'}]
@@ -120,6 +134,19 @@ def casos_curva(CV):
     ok(r['energia_mwh'] == 2300.0, 'energia = soma dos instantes completos × 5 min = 2.300,00 MWh (%s)' % r['energia_mwh'])
     ok(r['medicao_ate'] == '17:30' and CV.calcula(w2, iq, '2026-11-08', '12:02')['medicao_ate'] == '11:55',
        'a medição vai até o último instante completo antes da hora da folha')
+    # curva-dia-inteiro (15/12/2026): a energia "até HH:MM" é a do DIA, de 00:05 até a medição, com o consumo da madrugada que o eixo não mostra;
+    # o 00:00 do próprio dia é o último registro da véspera. Somar só o eixo deixava a folha acima do Way2 todo dia (14/12: 3.015,81 x 3.008,38)
+    wn, _ = dados_madrugada()
+    rn = CV.calcula(wn, iq, '2026-11-08', '17:30')
+    ok(rn['energia_mwh'] == 2288.33, 'energia do dia com a madrugada: 2.300,00 - 70 instantes x 2 MW x 5 min = 2.288,33 MWh; sem a véspera às 00:00, '
+       'sem o instante de um trafo só e sem o depois da medição (%s)' % rn['energia_mwh'])
+    ok(rn['usinas']['M7']['mwh'] == 115.24, 'a usina também desde 00:05: 139 x 10 MW - 71 x 0,1 MW, x 5 min = 115,24 MWh (%s)' % rn['usinas']['M7']['mwh'])
+    gn = dict(zip(CV.SLOTS, rn['serie']))
+    ok(CV.SLOTS[0] == '05:00' and all(gn[h] == -2.0 for h in CV.SLOTS if h < '06:00') and [gn[h] for h in CV.SLOTS if h >= '06:00'] ==
+       [g[h] for h in CV.SLOTS if h >= '06:00'] and rn['pico_mw'] == r['pico_mw'] and rn['medicao_ate'] == '17:30',
+       'o gráfico segue o eixo de 05:00 a 19:00 (antes das 05:00 a energia conta e não se desenha); pico e hora da medição iguais')
+    r12 = CV.calcula(wn, iq, '2026-11-08', '12:02')['energia_mwh']
+    ok(r12 == 1188.33, 'a folha de antes do fim conta a madrugada inteira e para na medição: 72 x 200 MW - 70 x 2 MW, x 5 min = 1.188,33 (%s)' % r12)
     sem = CV.calcula(w2, dict(iq, eventos=[]), '2026-11-08', '17:30')
     ok(sem['n_ordens'] == 0 and not sem['herdada'] and all(v is None for v in sem['limite']), 'dia sem ordem: nenhum limite desenhado')
     t = CV.html(sem, 'claro', 'en', '', {'pt': 'x', 'en': 'x'})
@@ -372,6 +399,11 @@ PLANTIOS_CURVA = [
     ('a ordem da véspera some', "    if antes and antes[-1]['tipo'] == 'limite':", "    if False:"),
     ('o evento em conflito entra', "if d['destino'] != 'rdo' or d['dia'] > dia:", "if d['dia'] > dia:"),
     ('a folha conta as horas depois da medição', "L = [limite_em(ords, minuto(h)) if minuto(h) <= minuto(ate_med) else None for h in SLOTS]", "L = [limite_em(ords, minuto(h)) for h in SLOTS]"),
+    ('a energia soma só o eixo do gráfico (sem a madrugada)', "'energia_mwh': round(sum(no_dia(dem, COMPLEXO, ate_med)) * 5 / 60, 2)",
+     "'energia_mwh': round(sum(g[i] for i in com) * 5 / 60, 2)"),
+    ('a usina soma só o eixo do gráfico', "'mwh': round(sum(dia_u) * 5 / 60, 2) if val", "'mwh': round(sum(val) * 5 / 60, 2) if val"),
+    ('o 00:00 da véspera entra no dia', "if p in pontos and 0 < minuto(h) <= minuto(ate)}", "if p in pontos and 0 <= minuto(h) <= minuto(ate)}"),
+    ('a medição depois da folha entra', "if p in pontos and 0 < minuto(h) <= minuto(ate)}", "if p in pontos and 0 < minuto(h)}"),
     ('a paleta inventa um hex', "GER='#BF7E04', CORTE='#A79BE8', FUNDO='#F3F4F6'", "GER='#C08010', CORTE='#A79BE8', FUNDO='#F3F4F6'"),
 ]
 

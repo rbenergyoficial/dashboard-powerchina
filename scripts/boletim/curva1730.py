@@ -6,7 +6,9 @@ degrau do RDO), não da planilha da mesa. O ONS consolidado não serve às 17:30
 Entradas (BOLETIM_DIR): way2_recent.json (medição de faturamento de 5 min, ontem e hoje) e gestao__restricao_iqony.json.
 Saída: curva_{claro,escuro}{,_en}.html, curva_claro{,_en}_p1.html (a parte do WeCom) e o resumo (os números do texto).
 Regras: dado que falta não se inventa (dia sem ordem diz isso; ponto de medição sem leitura deixa o instante vazio, nunca zero); energia em
-MWh com 2 casas; nenhum limiar de cor (a cor é da grandeza: geração, limite).
+MWh com 2 casas; nenhum limiar de cor (a cor é da grandeza: geração, limite). A energia "até HH:MM" é a do DIA, de 00:05 até a medição, com
+o consumo da madrugada (lote curva-dia-inteiro, 15/12/2026): o gráfico mostra só 05:00 a 19:00, mas somar só o eixo deixava a folha 5 a 8 MWh
+acima do Way2 todo dia (14/12: 3.015,81 contra 3.008,38 até 17:20).
     python curva1730.py <pasta> <AAAA-MM-DD> [HH:MM]     gera as folhas na pasta (sem Chrome)"""
 import base64
 import datetime as dt
@@ -110,6 +112,14 @@ def soma(dem, pontos, h):
     return None if any(x is None for x in v) else sum(v)
 
 
+def no_dia(dem, pontos, ate):
+    """os valores (MW) de cada instante do DIA, de 00:05 até `ate`, em que TODOS os pontos têm leitura: a madrugada fora do eixo do gráfico
+    entra, com o sinal (o consumo noturno da SE desconta, como na energia líquida do Way2). O rótulo HH:MM é o FIM dos 5 min: o 00:00 do
+    próprio dia é o último registro da véspera e fica de fora."""
+    hs = sorted({h for (p, h) in dem if p in pontos and 0 < minuto(h) <= minuto(ate)})
+    return [v for v in (soma(dem, pontos, h) for h in hs) if v is not None]
+
+
 def calcula(w2, iq, dia, ate):
     """os números da folha e do texto, uma conta só"""
     dem = demanda(w2, dia)
@@ -127,10 +137,11 @@ def calcula(w2, iq, dia, ate):
     for u, pts in CIRC.items():
         gu = [soma(dem, pts, h) if minuto(h) <= minuto(ate_med) else None for h in SLOTS]
         val = [v for v in gu if v is not None]
-        us[u] = {'serie': gu, 'mwh': round(sum(val) * 5 / 60, 2) if val else None, 'pico': round(max(val), 1) if val else None}
+        dia_u = no_dia(dem, pts, ate_med)
+        us[u] = {'serie': gu, 'mwh': round(sum(dia_u) * 5 / 60, 2) if val else None, 'pico': round(max(val), 1) if val else None}
     co = iq.get('coletor') or {}
     return {'dia': dia, 'ate': ate, 'medicao_ate': ate_med, 'serie': g, 'limite': L, 'ordens': ords,
-            'energia_mwh': round(sum(g[i] for i in com) * 5 / 60, 2), 'pico_mw': round(max(g[i] for i in com), 1),
+            'energia_mwh': round(sum(no_dia(dem, COMPLEXO, ate_med)) * 5 / 60, 2), 'pico_mw': round(max(g[i] for i in com), 1),
             'n_ordens': len(novas), 'herdada': any(o['herdada'] for o in restr),
             'primeira': novas[0]['h'] if novas else None,
             'ultima': [o for o in ords if o['min'] <= minuto(ate_med)][-1]['h'] if novas else None,
