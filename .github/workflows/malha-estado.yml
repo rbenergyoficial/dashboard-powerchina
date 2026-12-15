@@ -99,3 +99,17 @@ jobs:
           MAIL_DE: ${{ vars.MAIL_DE }}
           MAIL_PARA: ${{ vars.MAIL_PARA }}
         run: node scripts/aviso-malha.js --vencimentos
+      # adm-saude-servicos (15/12/2026, pedido do humano): o estado dos servicos para a aba Saude dos servicos da Administracao do SIGO
+      # (dados/servicos_saude.json). Vem por ULTIMO e com `always()`: nao depende da malha nem dos avisos, e falha aqui nao os barra.
+      # Falha fica VERMELHA (o vigia julga o workflow, e a tela mostra a hora da ultima leitura). ~40 pedidos ao GitHub por rodada.
+      - name: Ensaio · as regras da saude dos servicos (sem rede)
+        id: ensaio_servicos
+        if: always()
+        run: node scripts/ensaio-servicos-saude.js
+      - name: Gerar a saude dos servicos
+        if: always() && steps.ensaio_servicos.outcome == 'success'
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/gen-servicos-saude.js
