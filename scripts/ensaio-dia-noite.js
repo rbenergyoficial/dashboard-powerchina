@@ -345,6 +345,50 @@ ontemCaso('HTTP 500 no snapshot de ontem estoura', execComOntem(), { [ONTEM]: { 
   if (linhasDe(r, H).length !== 12) f.push('15/12/2026 00:15 (SE nova): ' + linhasDe(r, H).length + ' linhas de hoje');
 })();
 
+// 8) O CORTE NULO NA VIRADA (PROMOVER dia-corte-nulo). Em TODAS as viradas de 08 a 15/12/2026 a rodada das 00:10 BRT gravou "corte null
+//    -> 0 MWh (2 slots)": o 6233 chega a 00:05/00:10 antes dos trafos. A rodada seguinte relia esse 0 na janela do `ate`; com o 6233 ate
+//    00:20 (a rodada das 00:10 atrasada ou cancelada, como 14/12 03:25Z) a janela comeca em 00:10 e rele DUAS amostras (-0,43 MWh), alem
+//    da folga de qualquer consumo maximo. kW reais de hist/way2_2026-12-15.json (3 casas), 00:05 a 00:20.
+(() => {
+  const H = '2026-12-15', O = '2026-12-14';
+  const TR = { 6196: [-1299.911, -1296.074, -1301.469, -1312.251], 6197: [-1287.037, -1282.626, -1288.444, -1303.366],
+    6233: [-1985.009, -1976.547, -1988.262, -2008.684] };
+  const ser = (k, n) => TR[k].slice(0, n).map((v, i) => ({ data: H + 'T00:' + String(5 + 5 * i).padStart(2, '0') + ':00', valor: v }));
+  const snapV = (nTr, n6233) => ({ dados: [{ pontoId: 6196, nomeGrandeza: 'Demat', valores: ser(6196, nTr) },
+    { pontoId: 6197, nomeGrandeza: 'Demat', valores: ser(6197, nTr) }, { pontoId: 6233, nomeGrandeza: 'Demat', valores: ser(6233, n6233) }] });
+  // a linha de hoje: `campos` por cima da linha-reserva da rodada completa (parcial 0, sem energia, sem `ate`)
+  const pubV = (campos) => ({ mes_atual: '2026-12', manchete_ufv: [], serie_dia_ufv: ENT.map((u) => Object.assign({ mes: '2026-12', dia: H, dia_num: 15, ufv: u,
+    liq_mwh: null, liq_hoje_mwh: null, liq_fechada_mwh: null, parcial: 0, ate: null }, campos || {})) });
+  const ac = (n) => Math.round([6196, 6197].reduce((a, k) => a + TR[k].slice(0, n).reduce((x, y) => x + y, 0), 0) * 5 / 60 / 1000 * 100) / 100;
+  const caso = (nome, snap, pub, esp) => {
+    julgados++;
+    const r = roda(snap, pub, null, { [O]: { status: 404 } }, H);
+    if (esp.nada) {
+      if (r.gravado || r.status !== 0) f.push('corte nulo · ' + nome + ': devia sair 0 SEM gravar (exit ' + r.status + (r.gravado ? ', gravou ' + r.gravado.liq_mwh : '') + ' · ' + motivo(r) + ')');
+      else if (!esp.nada.test(r.saida)) f.push('corte nulo · ' + nome + ': o log nao diz o motivo (' + motivo(r) + ')');
+      return;
+    }
+    if (r.status !== 0 || !r.gravado) { f.push('corte nulo · ' + nome + ': devia GRAVAR · exit ' + r.status + ' · ' + motivo(r)); return; }
+    const x = r.gravado;
+    if (x.liq_mwh !== esp.mwh || x.ate !== esp.ate || x.liq_corte !== esp.corte || x.liq_fonte !== 'snapshot 5 min' || linhasDe(r, H).length !== 12) {
+      f.push('corte nulo · ' + nome + ': gravou ' + x.liq_mwh + ' ate ' + x.ate + ' corte ' + x.liq_corte + ' (esperava ' + esp.mwh + ' ate ' + esp.ate + ', corte ' + esp.corte + ')');
+    }
+    if (esp.log && !esp.log.test(r.saida)) f.push('corte nulo · ' + nome + ': o log nao diz ' + esp.log);
+  };
+  // (a) a rodada das 00:10: o 6233 em 00:05 e 00:10, os trafos vazios — nao grava (antes do lote: "corte null -> 0 MWh")
+  caso('6233 ate 00:10 e os trafos vazios, sobre a linha-reserva', snapV(0, 2), pubV(), { nada: /trafos ainda sem valor em 2026-12-15 \(6233 ate 00:10\)/ });
+  // (b) a linha que o remendo antigo deixou (0, corte nulo, `ate` 00:20) e a rodada seguinte com os trafos ate 00:20: trecho vazio
+  const zero = { liq_mwh: 0, liq_hoje_mwh: 0, parcial: 1, ate: '00:20', liq_corte: null, liq_fonte: 'snapshot 5 min' };
+  caso('0 do remendo antigo ate 00:20 (corte nulo), trafos ate 00:20', snapV(4, 4), pubV(zero), { mwh: ac(4), ate: '00:20', corte: '00:20', log: /trecho vazio/ });
+  // (c) o mesmo 0 escrito pela rodada completa (sem `liq_fonte` nem corte: um trafo vazio nao grava corte)
+  caso('0 da rodada completa ate 00:20, sem corte, trafos ate 00:20', snapV(4, 4), pubV({ liq_mwh: 0, liq_hoje_mwh: 0, parcial: 1, ate: '00:20' }), { mwh: ac(4), ate: '00:20', corte: '00:20', log: /trecho vazio/ });
+  // (d) o 0 de 15/12 (ate 00:10) segue gravando, agora pelo trecho vazio e nao pela folga
+  caso('0 do remendo antigo ate 00:10, trafos ate 00:10 (15/12)', snapV(2, 3), pubV(Object.assign({}, zero, { ate: '00:10' })), { mwh: ac(2), ate: '00:15', corte: '00:10', log: /trecho vazio/ });
+  // (e) o que NAO e trecho vazio: um valor de verdade sem corte segue relido na janela (o 0 so vale exato) — trafos ate 00:20 sobre
+  //     -0,22 publicado ate 00:20 sem corte: a janela (00:10 a 00:30) rele -0,43, dentro da folga de 3,5 MW (0,29): grava
+  caso('-0,22 sem corte ate 00:20: nao e trecho vazio, a janela rele e grava', snapV(4, 4), pubV(Object.assign({}, zero, { liq_mwh: -0.22, liq_hoje_mwh: -0.22 })), { mwh: ac(4), ate: '00:20', corte: '00:20', log: /na janela de 00:20/ });
+})();
+
 // 5) a LEITURA do snapshot: so o 404 e ausencia (verde, nada gravado); qualquer outra falha estoura (RE-007)
 const pubL = executivo(acum(T(12, 0)), '12:00');
 // `porque` (falhas): o erro tem de ser o da LEITURA, nao uma quebra qualquer do gerador (revisor RE-106)

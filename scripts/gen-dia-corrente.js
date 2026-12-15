@@ -145,6 +145,14 @@ async function fechaOntem(j, hoje, mes) {
     console.log('trafos com cobertura diferente (TR1 ' + n1 + ', TR2 ' + n2 + ') — a soma sairia curta, abortando');
     return;
   }
+  // 🔴 OS TRAFOS AINDA VAZIOS NA VIRADA (PROMOVER dia-corte-nulo). O 6233 chega a 00:05/00:10 antes dos trafos: em TODAS as viradas de
+  //    08 a 15/12/2026 a rodada das 00:10 gravou "corte null -> 0 MWh (2 slots)", um valor que nao e trecho nenhum. A rodada seguinte
+  //    o relia na janela do `ate` e, com a primeira amostra da noite maior que a folga, recusava "ENCOLHEU" ate a rodada completa
+  //    reescrever a linha (15/12: publicado 0, relido -0,22 ate 00:05, ~90 rodadas vermelhas). Sem trafo nenhum no dia, nada a gravar.
+  if (corteTrafos([valoresW2(snap, 6196, 'Demat'), valoresW2(snap, 6197, 'Demat')], hoje) == null) {
+    console.log('trafos ainda sem valor em ' + hoje + ' (6233 ate ' + linha.ate + ') — nada a fazer');
+    return;
+  }
 
   const val = valoresDia(linha);
 
@@ -189,7 +197,11 @@ async function fechaOntem(j, hoje, mes) {
   // o corte so vale na linha de quem somou ate ele: este remendo, ou a rodada completa com o corte comum dos trafos (lib-teto-dia,
   // PROMOVER executivo-corte-comum); um corte que viesse de outra escrita compararia o valor de um corte com o trecho de outro (RE-206)
   const antesCorte = antes != null ? corteGravado(cx) : null;
-  const relido = antes != null ? relidoDoPublicado(trafos, hoje, antesAte, antesCorte) : null;
+  // TRECHO VAZIO (PROMOVER dia-corte-nulo): 0 publicado sem corte gravado e a linha escrita com os trafos vazios (este remendo antes do
+  // lote, ou a rodada completa na virada: o 6233 somou slots, os trafos nada). Nao ha trecho a reler; vale so o teto fisico. Um trecho
+  // de verdade nunca da 0,00: uma amostra da noite e -0,1 a -0,24 MWh, e o dia so passa por zero depois do sol (com o corte gravado).
+  const vazio = antes != null && antesCorte == null && Math.abs(antes) < 0.005;
+  const relido = antes != null && !vazio ? relidoDoPublicado(trafos, hoje, antesAte, antesCorte) : null;
   let n = 0;
   alvo.forEach((x) => {
     if (!(x.ufv in val)) return;
@@ -210,7 +222,7 @@ async function fechaOntem(j, hoje, mes) {
   // 🔴 A liquida NOVA pode ser menor que a publicada: depois do por do sol o trafo consome (~7 MWh ate a meia-noite). Comparar
   //    o novo com o publicado congelou 08/10/2026 em 19:20 (1.992,81 MWh, o dia inteiro foi 1.987,00) — PROMOVER dia-noite-encolhe.
   const novo = r2(val.Complexo);
-  const motivo = guardaDia(novo, antes, linha.ate, relido, corte);
+  const motivo = guardaDia(novo, vazio ? null : antes, linha.ate, relido, corte);
   if (motivo) { console.log(motivo + ' — abortando'); process.exit(1); }
   const mes = hoje.slice(0, 7);   // o mes em curso: a soma dos dias e a manchete abaixo (a linha morava na guarda antiga)
 
@@ -275,6 +287,7 @@ async function fechaOntem(j, hoje, mes) {
   }
   console.log('dia ' + hoje + ' ate ' + linha.ate + ' · Complexo ' + (antes == null ? '—' : antes)
     + (relido ? ' (relido ' + r2(relido.mwh) + ' ate ' + relido.em + (relido.exato ? ', o corte gravado' : ', na janela de ' + antesAte) + ')' : '')
+    + (vazio ? ' (publicado sem corte e sem trafo: trecho vazio)' : '')
     + ' -> corte ' + corte
     + ' -> ' + novo + ' MWh (' + linha.slots + ' slots)');
 
