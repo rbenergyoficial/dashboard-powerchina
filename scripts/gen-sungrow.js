@@ -310,6 +310,9 @@ async function* adiante(lista, n) {
   const lidosAnt = REFAZER || migra ? null : await leAnterior('sg_lidos.json');
   const identAnt = await leAnterior('sg_ident.json');
   const H = hist || { esquema: ESQ_HIST, inv: {}, pid: {}, est: {}, pid5: {} };
+  /* sungrow-vaga-pasta (16/12/2026): a pasta de grupo do export ("16 A 20") do ultimo dia lido de cada inversor desempata a vaga.
+     Campo novo, sem esquema novo: ausente = ainda nao lido (vale ate cada inversor aparecer de novo; a releitura o refaz inteiro) */
+  H.grupo = H.grupo || {};
   H.pinv = H.pinv || {}; H.pest = H.pest || {}; delete H.pt5;                  // potencia de 5 min dos ultimos P_DIAS dias: prova o TS do logger
   /* sem historico publicado e SEM os arquivos de 5 min do `refazer` no ar (a primeira carga), nao ha o que reparar: esse reparo nasce
      feito. Com historico sem a marca (o de antes deste lote), ou com o arquivo do `refazer` publicado (historico apagado, RE-301), o
@@ -403,6 +406,7 @@ async function* adiante(lista, n) {
       if (t === 'inversor') {
         const o = H.inv[m[1]] || (H.inv[m[1]] = { ufv: u, pasta: tsPasta, dias: {} });
         const dl = S.diaInversor(cab, linhas, onde); guardaP(H.pinv, m[1], dl);
+        { const g = z.nome.split('/'); if (g.length >= 4) for (const x of dl) D.notaGrupo(H.grupo, m[1], x.d, g[2]); }
         // a tensao dos MPPT sai do resumo (nao vai para o historico: pesaria 24 numeros por inversor-dia) e fica na rodada;
         // no mesmo dia vindo de dois zips, fica o de mais amostras julgadas
         const mr = mpptRodada[m[1]] || (mpptRodada[m[1]] = {});
@@ -516,9 +520,10 @@ async function* adiante(lista, n) {
       console.log('  registro de trocas (ultimo lancamento ' + P.em + '): ' + P.trocas.length + ' troca(s) com o instalado · nesta rodada '
         + Object.keys(R.atribui).length + ' posicionado(s), ' + R.recusados.length + ' recusado(s)');
     } }
-  { const V = D.posicaoPelaVaga(H.inv, ident, dupVaga);
+  { const V = D.posicaoPelaVaga(H.inv, ident, dupVaga, (sn) => (H.grupo[sn] || {}).g);
     for (const [sn, a] of Object.entries(V.atribui)) { ident[sn] = a; delete busca[sn];
-      console.log('  posicao vaga no mesmo logger: ' + sn + ' -> ' + a.pos + ' a partir de ' + a.d + ' (dono anterior ' + a.dono + ')'); }
+      console.log('  posicao vaga no mesmo logger: ' + sn + ' -> ' + a.pos + ' a partir de ' + a.d + ' (dono anterior ' + a.dono + ')'
+        + (a.desempate ? ' · desempate: ' + a.desempate : '')); }
     if (V.ambiguos.length) console.log('  ⚠️ posicao vaga AMBIGUA (fica sem posicao): ' + V.ambiguos.map((x) => x.sn ? x.sn + ' em ' + x.vagas.join('|') : x.pos + ' para ' + x.novos.join('|')).join(' · ')); }
   // uma posicao com DOIS numeros de serie e troca: cada um vale no seu periodo (o mais novo a partir do primeiro dia dele)
   const porPos = new Map();

@@ -305,11 +305,29 @@ function substitutosTroca(series, J, dup, amostras) {
    Mais de uma vaga para o mesmo novo, ou mais de um novo para a mesma vaga: nada se atribui, e o caso volta em `ambiguos` (o
    registro de substituicoes e o desempate, por decisao humana). A pasta nao e a posicao (M1/TS5 x TS6, M9/TS1 01-05 na pasta do TS2):
    ela so restringe quem pode ocupar a vaga, a posicao vem do dono.
-   inv: { sn: { ufv, pasta, dias: { d: {...} } } } (o historico do gerador); ident: { sn: { pos, ... } }; dup(novo, dono, d) -> bool.
-   Devolve { atribui: { sn: { pos, d, metodo, dono } }, ambiguos: [{ sn, vagas: [pos] } | { pos, novos: [sn] }] } */
+   🔴 A PASTA DO EXPORT DESEMPATA (sungrow-vaga-pasta, 16/12/2026): o zip vem numa pasta de grupo do logger ("01 A 05", "16 A 20", "21 A 22")
+   e o inversor novo aparece na MESMA pasta em que o retirado aparecia (50 de 50 trocas com posicao conhecida, out a dez/2026). A pasta
+   NAO e a posicao (o INV12 do M1/TS2 vem na "21 A 22"): ela e o lugar do aparelho na lista do logger, e a troca o herda. Por isso ela so
+   DESEMPATA: com mais de uma vaga para o novo (ou mais de um novo para a vaga), fica a unica de mesma pasta, e so quando a pasta e
+   conhecida em TODOS os candidatos (pasta desconhecida pode ser a mesma). Dois novos na mesma pasta no mesmo dia continuam ambiguos.
+   inv: { sn: { ufv, pasta, dias: { d: {...} } } } (o historico do gerador); ident: { sn: { pos, ... } }; dup(novo, dono, d) -> bool;
+   grupo(sn) -> a pasta de grupo do ultimo dia lido do sn, ou null (opcional: sem ela, a regra de antes).
+   Devolve { atribui: { sn: { pos, d, metodo, dono[, desempate] } }, ambiguos: [{ sn, vagas: [pos] } | { pos, novos: [sn] }] } */
 const METODO_VAGA = 'posicao vaga no mesmo logger';
-function posicaoPelaVaga(inv, ident, dup) {
+const DESEMPATE_PASTA = 'pasta do export';
+/* a pasta de grupo do ultimo dia lido de cada inversor: G = { sn: { d, g } }. Mesmo dia em duas pastas = desconhecida (g null). */
+function notaGrupo(G, sn, d, g) {
+  if (!sn || !d || !g) return;
+  const a = G[sn];
+  if (!a || a.d < d) G[sn] = { d, g };
+  else if (a.d === d && a.g !== g) G[sn] = { d, g: null };
+}
+function posicaoPelaVaga(inv, ident, dup, grupo) {
   const eDup = typeof dup === 'function' ? dup : () => false;
+  const gr = typeof grupo === 'function' ? (sn) => grupo(sn) || null : () => null;
+  // de varios candidatos, o unico de mesma pasta; null se alguma pasta e desconhecida ou se nao ha exatamente um
+  const desempata = (L, gNovo, gDono) => { if (L.some((x) => !gNovo(x) || !gDono(x))) return null;
+    const m = L.filter((x) => gNovo(x) === gDono(x)); return m.length === 1 ? m[0] : null; };
   const dias = (sn) => Object.keys((inv[sn] && inv[sn].dias) || {}).sort();
   const porPos = new Map();
   for (const [sn, a] of Object.entries(ident || {})) if (inv[sn] && dias(sn).length) (porPos.get(a.pos) || porPos.set(a.pos, []).get(a.pos)).push(sn);
@@ -335,12 +353,16 @@ function posicaoPelaVaga(inv, ident, dup) {
   const atribui = {}, ambiguos = [];
   const porVaga = new Map();
   for (const [sn, vs] of Object.entries(cand)) {
-    if (vs.length > 1) { ambiguos.push({ sn, vagas: vs.map((v) => v.pos).sort() }); continue; }
-    (porVaga.get(vs[0].pos) || porVaga.set(vs[0].pos, []).get(vs[0].pos)).push({ sn, ...vs[0] });
+    let v = vs[0], des = null;
+    if (vs.length > 1) { v = desempata(vs, () => gr(sn), (x) => gr(x.dono)); des = DESEMPATE_PASTA;
+      if (!v) { ambiguos.push({ sn, vagas: vs.map((x) => x.pos).sort() }); continue; } }
+    (porVaga.get(v.pos) || porVaga.set(v.pos, []).get(v.pos)).push({ sn, ...v, des });
   }
   for (const [pos, L] of porVaga) {
-    if (L.length > 1) { ambiguos.push({ pos, novos: L.map((x) => x.sn).sort() }); continue; }
-    atribui[L[0].sn] = { pos, d: L[0].d, metodo: METODO_VAGA, dono: L[0].dono };
+    let x = L[0];
+    if (L.length > 1) { x = desempata(L, (y) => gr(y.sn), (y) => gr(y.dono)); if (!x) { ambiguos.push({ pos, novos: L.map((y) => y.sn).sort() }); continue; }
+      x = { ...x, des: DESEMPATE_PASTA }; }
+    atribui[x.sn] = Object.assign({ pos, d: x.d, metodo: METODO_VAGA, dono: x.dono }, x.des ? { desempate: x.des } : {});
   }
   return { atribui, ambiguos };
 }
@@ -425,5 +447,5 @@ function posicaoPelaPlanilha(inv, ident, trocas, dup) {
   return { atribui, recusados };
 }
 
-module.exports = { posicaoPelaPlanilha, trocasDoSigo, METODO_PLANILHA, posicaoPelaVaga, METODO_VAGA, produtoInv, janelasTroca, dupContador, substitutosTroca, ESQUEMA, COLUNAS, DISPONIVEL, INDISPONIVEL, FALHA, PN_PADRAO, LIMIAR_SOL, CAPU, USINAS, classe, rle, derle,
+module.exports = { posicaoPelaPlanilha, trocasDoSigo, METODO_PLANILHA, posicaoPelaVaga, METODO_VAGA, DESEMPATE_PASTA, notaGrupo, produtoInv, janelasTroca, dupContador, substitutosTroca, ESQUEMA, COLUNAS, DISPONIVEL, INDISPONIVEL, FALHA, PN_PADRAO, LIMIAR_SOL, CAPU, USINAS, classe, rle, derle,
   diaDisp, histVazio, junta, estacaoPorMeia, calcula, produto, pct };

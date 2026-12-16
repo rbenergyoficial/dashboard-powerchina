@@ -201,6 +201,25 @@ function casosVaga(D) {
     R.okDonoAtual = !Object.keys(V.atribui).length && !V.ambiguos.length; }
   { const H = base(); H.N.ufv = 'M1';                                                                      // o novo noutra usina, mesma pasta
     R.okOutraUsina = !Object.keys(D.posicaoPelaVaga(H, id(), dup(H)).atribui).length; }
+  /* sungrow-vaga-pasta: duas vagas (A INV16 e C INV18 param em 15/10); a pasta de grupo do export desempata so quando e conhecida em todos */
+  const duas = () => { const H = base(); H.C = { ufv: 'M9', pasta: 'TS1', dias: serie(dd('2026-10-10', 6), 600000) }; const I = id(); I.C = { pos: 'M9/TS1/INV18' }; return [H, I]; };
+  const gr = (o) => (sn) => o[sn] || null;
+  { const [H, I] = duas(), V = D.posicaoPelaVaga(H, I, dup(H), gr({ A: '16 A 20', C: '01 A 05', N: '16 A 20' }));
+    R.okPastaDesempata = !!V.atribui.N && V.atribui.N.pos === 'M9/TS1/INV16' && V.atribui.N.dono === 'A' && V.atribui.N.desempate === D.DESEMPATE_PASTA && !V.ambiguos.length; }
+  { const [H, I] = duas(), V = D.posicaoPelaVaga(H, I, dup(H), gr({ A: '16 A 20', C: '16 A 20', N: '16 A 20' }));   // as duas na mesma pasta
+    R.okPastaIgual = !V.atribui.N && V.ambiguos.length === 1 && V.ambiguos[0].sn === 'N'; }
+  { const [H, I] = duas(), V = D.posicaoPelaVaga(H, I, dup(H), gr({ A: '16 A 20', N: '16 A 20' }));                // a do C desconhecida
+    R.okPastaDesconhecida = !V.atribui.N && V.ambiguos.length === 1; }
+  { const [H, I] = duas(), V = D.posicaoPelaVaga(H, I, dup(H), gr({ A: '16 A 20', C: '01 A 05', N: '06 A 10' }));   // nenhuma de mesma pasta
+    R.okPastaNenhuma = !V.atribui.N && V.ambiguos.length === 1; }
+  { const H = base(); H.N2 = { ufv: 'M9', pasta: 'TS1', dias: serie(dd('2026-10-17', 2), 900) };           // dois novos para a mesma vaga
+    const V = D.posicaoPelaVaga(H, id(), dup(H), gr({ A: '16 A 20', N: '16 A 20', N2: '01 A 05' }));
+    R.okPastaDoisNovos = !!V.atribui.N && !V.atribui.N2 && V.atribui.N.desempate === D.DESEMPATE_PASTA && !V.ambiguos.length; }
+  { const H = base(), V = D.posicaoPelaVaga(H, id(), dup(H), gr({ A: '01 A 05', N: '16 A 20' }));               // vaga unica: a pasta nao veta
+    R.okPastaNaoVeta = !!V.atribui.N && V.atribui.N.pos === 'M9/TS1/INV16' && !V.atribui.N.desempate; }
+  { const G = {}; D.notaGrupo(G, 'S', '2026-12-13', '16 A 20'); D.notaGrupo(G, 'S', '2026-12-12', '01 A 05');
+    const a = G.S.g; D.notaGrupo(G, 'S', '2026-12-13', '21 A 22'); const b = G.S.g; D.notaGrupo(G, 'S', '2026-12-14', '16 A 20');
+    R.okNotaGrupo = a === '16 A 20' && b === null && G.S.g === '16 A 20' && G.S.d === '2026-12-14'; }
   return R;
 }
 
@@ -341,8 +360,11 @@ function cenarioVaga(gen, variante) {
     const RAW = path.join(raiz, 'raw'), OUT = path.join(raiz, 'out'), SC = path.join(raiz, 'sc'), pasta = path.join(RAW, 'M10', 'TS01', '01 A 05');
     for (const d of [pasta, OUT, SC]) fs.mkdirSync(d, { recursive: true });
     const zs = [arq(QV, T, 300000), arq(ZV, variante === 'dono_volta' ? T : T.slice(0, 2), 450000), arq(WV, T.slice(2), 1000)];
-    zs.push(arq(RV, ['duas', 'planilha', 'registro_ruim'].includes(variante) ? T.slice(0, 2) : T, 600000));
-    fs.writeFileSync(path.join(pasta, 'lote.zip'), zip(zs));
+    zs.push(arq(RV, ['duas', 'planilha', 'registro_ruim', 'pasta'].includes(variante) ? T.slice(0, 2) : T, 600000));
+    if (variante === 'pasta') {   // sungrow-vaga-pasta: Q e Z na "01 A 05", R e o novo W na "06 A 10"; duas vagas (INV01 e INV03)
+      const p2 = path.join(RAW, 'M10', 'TS01', '06 A 10'); fs.mkdirSync(p2, { recursive: true });
+      fs.writeFileSync(path.join(pasta, 'lote.zip'), zip([zs[0], zs[1]])); fs.writeFileSync(path.join(p2, 'lote.zip'), zip([zs[3], zs[2]]));
+    } else fs.writeFileSync(path.join(pasta, 'lote.zip'), zip(zs));
     const g = (n, o) => fs.writeFileSync(path.join(OUT, n), zlib.gzipSync(JSON.stringify(o)));
     g('sg_ident.json', { esquema: 2, ident: { [ZV]: { pos: 'M1/TS1/INV01', d: T[0], metodo: 'ensaio' }, [QV]: { pos: 'M1/TS1/INV02', d: T[0], metodo: 'ensaio' },
       [RV]: { pos: 'M1/TS1/INV03', d: T[0], metodo: 'ensaio' } }, busca: {}, sem_posicao: [] });
@@ -371,7 +393,7 @@ function cenarioVaga(gen, variante) {
     }
     if (roda() == null) return R;
     const I = le('sg_ident.json'), PI = le('sg_disp_inv_dia.json') || { dias: [], inv: {} };
-    const p = PI.inv[variante === 'planilha' ? 'M1/TS1/INV03' : 'M1/TS1/INV01'] || { d: [], m: [] };
+    const p = PI.inv[variante === 'planilha' || variante === 'pasta' ? 'M1/TS1/INV03' : 'M1/TS1/INV01'] || { d: [], m: [] };
     const m = T.map((d) => { const i = PI.dias.indexOf(d); return i >= 0 ? p.m[i] : null; });
     R.ident = I.ident[WV] || null; R.semPos = I.sem_posicao.map((x) => x.sn); R.m = m;
     R.txt = 'W ' + JSON.stringify(R.ident) + ' · sem posicao ' + JSON.stringify(R.semPos) + ' · meias de sol de ' + (variante === 'planilha' ? 'M1/TS1/INV03 ' : 'M1/TS1/INV01 ') + JSON.stringify(m);
@@ -381,6 +403,8 @@ function cenarioVaga(gen, variante) {
 const vagaOk = (R) => !R.erro && !!R.ident && R.ident.pos === 'M1/TS1/INV01' && R.ident.d === T[2] && R.ident.metodo === 'posicao vaga no mesmo logger'
   && !R.semPos.includes(WV) && R.m.every((x) => x === 21);
 const vagaDuasOk = (R) => !R.erro && !R.ident && R.semPos.includes(WV) && R.m[2] === 0 && R.m[3] === 0;
+const pastaOk = (R) => !R.erro && !!R.ident && R.ident.pos === 'M1/TS1/INV03' && R.ident.metodo === 'posicao vaga no mesmo logger'
+  && R.ident.desempate === 'pasta do export' && !R.semPos.includes(WV) && R.m[2] === 21 && R.m[3] === 21;
 const planilhaOk = (R) => !R.erro && !!R.ident && R.ident.pos === 'M1/TS1/INV03' && R.ident.d === T[2] && R.ident.metodo === 'planilha de substituicoes'
   && !R.semPos.includes(WV) && R.m[2] === 21 && R.m[3] === 21;
 
@@ -425,7 +449,8 @@ async function lib() {
   const P = paresIguais(L); ok(P.ok, 'okParesGenInvScada: a funcao do gen-inv-scada e a da lib dao o mesmo · ' + P.txt);
   console.log('7 · posicao vaga no mesmo logger (lib-sungrow-disp)');
   const V = casosVaga(require('./lib-sungrow-disp.js'));
-  const CV = ['okVagaReal', 'okDuasVagas', 'okDoisNovos', 'okDonoLe', 'okDonoAtual', 'okPastaLida', 'okOutraPasta', 'okOutraUsina', 'okDupDono'];
+  const CV = ['okVagaReal', 'okDuasVagas', 'okDoisNovos', 'okDonoLe', 'okDonoAtual', 'okPastaLida', 'okOutraPasta', 'okOutraUsina', 'okDupDono',
+    'okPastaDesempata', 'okPastaIgual', 'okPastaDesconhecida', 'okPastaNenhuma', 'okPastaDoisNovos', 'okPastaNaoVeta', 'okNotaGrupo'];
   for (const k of CV) ok(V[k], k);
   console.log('7c · a troca pelo registro de substituicoes do SIGO (lib-sungrow-disp)');
   const PL = casosPlanilha(require('./lib-sungrow-disp.js'));
@@ -439,6 +464,8 @@ async function lib() {
   ok(vagaOk(G1), 'o novo assume a vaga e entra na disponibilidade da posicao · ' + (G1.erro || G1.txt));
   ok(vagaDuasOk(G2), 'duas vagas no mesmo logger: o novo fica sem posicao · ' + (G2.erro || G2.txt));
   ok(!G3.erro && G3.okRevisao, 'o dono volta a ler: a atribuicao cai · ' + (G3.erro || G3.txt));
+  const G6 = cenarioVaga(GEN, 'pasta');
+  ok(pastaOk(G6), 'duas vagas em pastas de grupo diferentes: o novo vai para a vaga da pasta dele · ' + (G6.erro || G6.txt));
   const G4 = cenarioVaga(GEN, 'planilha');
   ok(planilhaOk(G4), 'duas vagas e o registro de trocas: o novo vai para a posicao do retirado · ' + (G4.erro || G4.txt));
   const G5 = cenarioVaga(GEN, 'registro_ruim');
@@ -476,7 +503,13 @@ async function lib() {
   planta(path.join(__dirname, 'gen-perdas.js'), path.join(__dirname, '_plantio_perdas_nome.js'), 'gen-perdas grava pelo nome logico',
     [['  const nome = fisico(nomeLogico);   // perdas_diario', '  const nome = nomeLogico;   // perdas_diario']], (f) => publicaPerdas(f).ok);
   const vagaCasos = (k) => (f) => casosVaga(require(f))[k];
-  planta(LIBD, LIBDP, 'vaga sem unicidade (a primeira vaga)', [['if (vs.length > 1) { ambiguos.push({ sn, vagas: vs.map((v) => v.pos).sort() }); continue; }', '']], vagaCasos('okDuasVagas'));
+  planta(LIBD, LIBDP, 'vaga sem unicidade (a primeira vaga)', [['if (!v) { ambiguos.push({ sn, vagas: vs.map((x) => x.pos).sort() }); continue; } }', 'if (!v) v = vs[0]; }']], vagaCasos('okDuasVagas'));
+  planta(LIBD, LIBDP, 'pasta desconhecida tratada como diferente', [['if (L.some((x) => !gNovo(x) || !gDono(x))) return null;', '']], vagaCasos('okPastaDesconhecida'));
+  planta(LIBD, LIBDP, 'desempate sem exigir uma so de mesma pasta', [['return m.length === 1 ? m[0] : null; };', 'return m[0] || L[0]; };']], vagaCasos('okPastaIgual'));
+  planta(LIBD, LIBDP, 'pasta vetando a vaga unica', [['    let v = vs[0], des = null;', '    let v = vs[0], des = null; if (gr(sn) && gr(v.dono) && gr(sn) !== gr(v.dono)) continue;']], vagaCasos('okPastaNaoVeta'));
+  planta(LIBD, LIBDP, 'mesmo dia em duas pastas fica com a ultima', [['else if (a.d === d && a.g !== g) G[sn] = { d, g: null };', 'else if (a.d === d) G[sn] = { d, g };']], vagaCasos('okNotaGrupo'));
+  planta(GEN, GENP, 'gerador sem a pasta de grupo na vaga', [['D.posicaoPelaVaga(H.inv, ident, dupVaga, (sn) => (H.grupo[sn] || {}).g);', 'D.posicaoPelaVaga(H.inv, ident, dupVaga);']],
+    (f) => pastaOk(cenarioVaga(f, 'pasta')));
   planta(LIBD, LIBDP, 'vaga sem conferir a pasta lida no dia', [['if (!lePasta(v.ufv, v.pasta, own, v.dono)) continue;', '']], vagaCasos('okPastaLida'));
   planta(LIBD, LIBDP, 'dono que continua lendo deixa vaga', [['if (!own || !(v.fim < own)) continue;', 'if (!own) continue;']], vagaCasos('okDonoLe'));
   planta(LIBD, LIBDP, 'vaga de outra pasta', [['if (v.ufv !== o.ufv || v.pasta !== o.pasta) continue;', 'if (v.ufv !== o.ufv) continue;']], vagaCasos('okOutraPasta'));
