@@ -102,6 +102,12 @@ jobs:
         id: r_cofre
         if: ${{ !cancelled() }}
         run: node scripts/ensaio-sungrow-cofre.js
+      # O dado compacto da tela PV · Sungrow (lib-sg-analise, sg_an_*): o mundo forjado com a conta a mão e plantios (o dia a mais caindo no
+      # inversor seguinte, o par do MPPT somado virando string sem corrente, a base subindo antes). Barra só o gerador dele. Sem rede
+      - name: Ensaio · dado compacto da tela PV Sungrow (lib, sem rede)
+        id: r_sg_an
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-sg-analise.js
       # Cada gerador depende so dos ensaios de regra das libs DELE (lote5-workflows): o do setpoint e o das strings de 30 min nao barram
       # o sg_*; a cascata (produto do sg_saude) barra so o gen-inv-logger, que le o sg_saude.
       # A leitura pela copia em disco (lib-le-dados): o GET condicional dos sg_*, a copia so com o 304 do storage, o escritor que lembra a
@@ -185,6 +191,26 @@ jobs:
           LE_DADOS_PROPRIOS: '^sg_'   # o sg_* que o gerar acabou de gravar vem pela copia (304)
           CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-sungrow
         run: node scripts/ensaio-inv-logger.js --produto
+      # O dado compacto da tela PV · Sungrow do SIGO (sg_an_*, dados-sungrow-analitico, 16/12/2026): reorganiza em colunas o que o
+      # gen-sungrow e o gen-inv-logger acabaram de gravar (~30 s, 180 blobs, ~44 MB). Nao le zip. Vermelho aqui nao barra mais nada: a tela
+      # segue com o dado da rodada anterior
+      - name: Gerar sg_an_*.json (tela PV Sungrow)
+        id: sg_an
+        if: ${{ !cancelled() && steps.gen_sg.outputs.gravou == '1' && steps.inv_logger.outcome == 'success' && steps.r_sg_an.outcome == 'success' }}
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          LE_DADOS_PROPRIOS: '^sg_(?!an_)'   # o sg_* que o gerar acabou de gravar vem pela copia (304)
+          CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-sungrow
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: node scripts/gen-sg-analise.js
+      - name: Ensaio · dado compacto da tela PV Sungrow (produto)
+        if: ${{ !cancelled() && steps.sg_an.outcome == 'success' }}
+        env:
+          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado: a SAS de leitura (revogavel), nao o OIDC que grava
+          LE_DADOS_PROPRIOS: '^sg_(?!an_)'
+          CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-sungrow
+        run: node scripts/ensaio-sg-analise.js --produto
       # pvstr_hora_<usina> e pvstr_str_<usina>_<ts> das telas pelo logger, refeitos do sg_curva/sg_str que o
       # gen-sungrow acabou de gravar. Na PRIMEIRA rodada semeia a copia do supervisorio (pvstr_hora_<usina>_scada, pvstr_str_<u>_<ts>_scada)
       # que o gen-perdas passa a gravar; nome antigo ja do logger sem a copia aborta sem gravar
