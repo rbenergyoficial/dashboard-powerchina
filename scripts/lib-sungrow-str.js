@@ -159,9 +159,14 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
     const ks = [...tudo.keys()].sort();
     const corte = corteDe(ks.length ? ks[ks.length - 1].slice(0, 10) : '', DIAS_STR);
     sDia[k] = ks.filter((c) => c.slice(0, 10) >= corte).map((c) => tudo.get(c));
-    if (!trocou && ant && !tirados) continue;
+    /* a mediana do proprio inversor dobrada pela leitura somada na maioria dos pares: a referencia dos vizinhos vai em `mv`, so nessa linha
+       (lib-strings.refVizinhos). Refeita em toda a janela a cada rodada: vale tambem para os dias ja publicados */
+    let refeitas = 0; const porDia = {}; for (const l of sDia[k]) poe(porDia, l.d, l);
+    for (const l of sDia[k]) { const mv = STRL.refVizinhos(l, porDia[l.d], PISO_A); if ((l.mv == null ? null : l.mv) !== mv) { refeitas += 1; if (mv == null) delete l.mv; else l.mv = mv; } }
+    if (!trocou && ant && !tirados && !refeitas) continue;
     pesos['sg_str_dia_' + k + '.json'] = await escreve('sg_str_dia_' + k + '.json', { gerado_em: agora, usina: u, ts: tsx, esquema: 1, janela_dias: DIAS_STR,
       unidade: 'h hora do pico (maior potencia CA do dia); pk corrente de cada entrada 1..24 no pico, A; md mediana das entradas com mais de 1 A no pico, A;'
+        + ' mv, so no dia em que a maioria dos pares le a soma numa entrada e md dobra: a mediana dos outros inversores do eletrocentro, A, a referencia no lugar de md;'
         + ' r razao mediana do dia de cada entrada contra a mediana das irmas (entradas com mais de 1 A), so instantes sem potencia limitada e com essa'
         + ' mediana acima de 3 A, %; nr instantes julgados; na amostras com potencia lida no dia (no mesmo dia, fica a linha de mais amostras); sn numero de serie; ms epoch do dia (BRT)', serie: sDia[k] });
     nD += 1;
@@ -178,7 +183,7 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
   const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10), r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
   for (const [k, L] of Object.entries(sDia)) { const [u, ts] = k.split('_');
     for (const l of L) { const c = Object.fromEntries(l.pk.map((x, i) => [i + 1, x]));
-      const ds = STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true);   // true: as 24 strings, com o par somado fora (sg-str-somada)
+      const ds = STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true, l.mv);   // true: as 24 strings, com o par somado fora (sg-str-somada)
       if (ds) disp.set(u + '/' + ts + '/' + l.inv + '|' + l.d, ds); } }
   /* 3 · os ALARMES: por string real, sobre os dias do arquivo diario (morta no ultimo dia valido; fraca pela mediana dos ultimos
      30 dias validos), com o pico de cada inversor-dia, como no SCADA.
@@ -194,15 +199,15 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
     for (const [inv, ls] of Object.entries(porInv)) {
       const R = REAIS.get(u + '|' + ts + '|' + inv + '|s'); if (!R) continue;
       ls.sort((a, b) => (a.d < b.d ? -1 : 1));
-      const mds = ls.map((l) => STRL.mediana([...R.reais].map((n) => l.pk[n - 1]).filter((x) => x != null)));
+      const mds = ls.map((l) => l.mv || STRL.mediana([...R.reais].map((n) => l.pk[n - 1]).filter((x) => x != null)));
       const cand = new Set(R.reais); for (const n of R.reais) { const p = STRL.parDe(n); if (p >= 1 && p <= N_ENT) cand.add(p); }
       for (const n of [...cand].sort((a, b) => a - b)) {
         const p = STRL.parDe(n), real = R.reais.has(n);
-        const al = STRL.alarme(ls.map((l, i) => ({ dia: l.d, x: l.pk[n - 1], md: mds[i], xp: l.pk[p - 1], mi: l.md })), PISO_A);
+        const al = STRL.alarme(ls.map((l, i) => ({ dia: l.d, x: l.pk[n - 1], md: mds[i], xp: l.pk[p - 1], mi: l.mv || l.md, viz: l.mv })), PISO_A);
         if (!al || (!real && al.classe !== 'somada')) continue;
         const i = ls.findIndex((l) => l.d === al.dia);
         const A = { ufv: u, ts, inv, str: n, ...al, a: r2(ls[i].pk[n - 1]), med_a: r2(mds[i]), ultimo_com_corrente: R.ultimo_ok[n] || null };
-        if (al.classe === 'somada') { A.mppt = Math.ceil(n / 2); A.str_alta = p; A.a_alta = r2(ls[i].pk[p - 1]); A.irmas_a = r2(ls[i].md); if (!real) A.fora_da_apuracao = 1; }
+        if (al.classe === 'somada') { A.mppt = Math.ceil(n / 2); A.str_alta = p; A.a_alta = r2(ls[i].pk[p - 1]); A.irmas_a = r2(ls[i].mv || ls[i].md); if (ls[i].mv) A.ref_vizinhos = 1; if (!real) A.fora_da_apuracao = 1; }
         ALARMES.push(A);
       }
     }
@@ -220,7 +225,8 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
   pesos['sg_str_alarme.json'] = await escreve('sg_str_alarme.json', { gerado_em: agora, esquema: 1, fonte: 'logger Sungrow, 5 min', ate,
     regra: { morta: 'string real com ate ' + STRL.MORTA_A + ' A no pico do inversor no ULTIMO dia valido, com a mediana das strings reais acima de ' + PISO_A + ' A, fora a leitura somada',
       somada: 'par do MPPT (strings 2k-1 e 2k) no pico do ULTIMO dia valido: uma com ate ' + STRL.MORTA_A + ' A e a outra com ' + String(STRL.SOMADA).replace('.', ',')
-        + ' vezes a mediana das irmas (as entradas com mais de ' + STRL.IRMA_A + ' A) ou mais. O inversor mede a soma das duas numa entrada so; em campo as duas geram. Inspecionar o inversor em campo',
+        + ' vezes a mediana das irmas (as entradas com mais de ' + STRL.IRMA_A + ' A) ou mais. O inversor mede a soma das duas numa entrada so; em campo as duas geram. Inspecionar o inversor em campo. Com a maioria dos pares do inversor assim, a referencia e a mediana dos'
+        + ' outros inversores do eletrocentro (ref_vizinhos), e toda zerada com a par viva conta como leitura somada',
       fraca: 'mediana, nos ultimos ' + STRL.JANELA_FRACA + ' dias validos, da corrente da string no pico abaixo de ' + Math.round(STRL.FRACA * 100) + ' % da mediana das reais',
       real: 'entrada com ao menos ' + STRL.DIAS_REAL + ' dias validos a ' + Math.round(STRL.RAZAO_REAL * 100) + ' % ou mais da mediana no pico (historico acumulado)',
       pico: 'o instante de maior potencia CA do inversor no dia, no registro de 5 min' },

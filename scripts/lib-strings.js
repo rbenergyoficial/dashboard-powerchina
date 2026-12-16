@@ -43,6 +43,16 @@
  *    9 sem corrente de verdade continuam morta (a par delas tambem zerada, ou a ~100 %). O limiar e o lado de baixo do que se viu, com
  *    folga; nao e a corrente de curto-circuito do modulo (PENDENTE-HUMANO, datasheet do modulo). A zerada SAI de morta; as duas ficam
  *    fora da mais fraca, da mais forte e da contagem das sem corrente na dispersao. Nao confundir com a S9 do M1/TS2/INV06: sem corrente de verdade, a par a ~100 %.
+ * A REFERENCIA DOS VIZINHOS (sungrow-somada-vizinhos, 16/12/2026). Quando a MAIORIA dos pares do inversor esta somada, a mediana das irmas
+ *    dobra junto e a regra acima se cega: M4/TS5/INV17 em 14/12/2026, dez pares com 22 a 29 A numa entrada e zero na outra, as irmas a
+ *    27,8 A e os 21 vizinhos do eletrocentro a 13,9 A; as dez zeradas sairam como sem corrente, com a energia do inversor a 96 % dos pares.
+ *    Regra (refVizinhos): a referencia passa a ser a mediana dos outros inversores do eletrocentro no dia quando (1) a do proprio inversor
+ *    e SOMADA (1,6x) ou mais a deles E (2) ao menos METADE dos pares com corrente tem uma zerada e a outra a 1,6x ou mais a deles. Nesse
+ *    dia a zerada com a par viva e `somada` mesmo abaixo de 1,6x (o par sombreado soma menos: S21 a 1,59x em 14/12, S15 a 1,15x em 13/12):
+ *    num inversor que ja mede assim, o zero nao prova string sem corrente. As duas zeradas do par continuam sem corrente.
+ *    Medido em 292.173 inversor-dias (ate 14/12/2026): vale em 4. So a condicao (1) pegaria 164, 159 deles sem metade dos pares
+ *    zerados (o pico do inversor num vao de nuvem dos vizinhos); so a (2) pegaria mais 22, com a mediana propria ainda certa (M5/TS3/INV19,
+ *    7 de 11 pares) ou a par das zeradas sem a soma.
  */
 const RAZAO_REAL = 0.40;
 const DIAS_REAL = 3;
@@ -57,6 +67,8 @@ const parDe = (n) => (n % 2 ? n + 1 : n - 1);
 /* leitura somada num instante: a string com ate MORTA_A e a par dela com SOMADA x a mediana das IRMAS ou mais (x e xp em A; mi a
    mediana das entradas com mais de IRMA_A no instante, a `md` do razoes) */
 const somadaEm = (x, xp, mi) => x != null && xp != null && mi != null && mi > 0 && x <= MORTA_A && xp >= SOMADA * mi;
+/* o mesmo, no inversor-dia com a referencia dos vizinhos (viz): basta a par viva */
+const somadaNoDia = (x, xp, mi, viz) => somadaEm(x, xp, mi) || (!!viz && x != null && xp != null && x <= MORTA_A && xp > IRMA_A);
 
 const mediana = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 
@@ -67,6 +79,24 @@ function razoes(c) {
   const r = {};
   if (md) for (const [n, x] of Object.entries(c)) if (x != null) r[n] = x / md;
   return { md, r };
+}
+
+/* a referencia dos vizinhos de um inversor-dia, em A, ou null (a propria vale). l e L: linhas { inv, h: 'HH:MM' do pico, md, pk: [24] } do
+   mesmo eletrocentro e dia. Vizinho: mediana propria acima do piso; os de pico a ate VIZ_MIN minutos (a mesma irradiancia) se forem ao
+   menos VIZ_N, senao todos; menos de VIZ_N, null */
+const VIZ_N = 3, VIZ_MIN = 30;
+function refVizinhos(l, L, piso) {
+  if (!(l.md > piso)) return null;
+  const pares = [];
+  for (let k = 0; k + 1 < l.pk.length; k += 2) { const a = l.pk[k], b = l.pk[k + 1]; if (a != null && b != null && Math.max(a, b) > IRMA_A) pares.push([Math.min(a, b), Math.max(a, b)]); }
+  if (pares.filter((p) => p[0] <= MORTA_A).length * 2 < pares.length) return null;
+  const min = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+  const V = L.filter((v) => v.inv !== l.inv && v.md > piso), perto = V.filter((v) => Math.abs(min(v.h) - min(l.h)) <= VIZ_MIN);
+  const W = perto.length >= VIZ_N ? perto : V;
+  if (W.length < VIZ_N) return null;
+  const ref = mediana(W.map((v) => v.md));
+  if (l.md < SOMADA * ref || pares.filter((p) => somadaEm(p[0], p[1], ref)).length * 2 < pares.length) return null;
+  return ref;
 }
 
 /* funde o estado acumulado com as observacoes da rodada.
@@ -110,19 +140,20 @@ function indiceReais(estado) {
    `mortas` so e contada com a mediana acima de `pisoClasse` (o piso de leitura). Com `pares` (as entradas sao as 24 STRINGS do SG350HX,
    2k-1 e 2k no MPPT k; nunca para os MPPT) e a mediana acima do piso de classe, o par do MPPT com a leitura somada (somadaEm, nos dois
    sentidos; a par pode nao ser real) sai da mais fraca, da mais forte e das mortas, e conta em `somadas` (pares). A mediana fica com as
-   duas: a soma do par e a corrente do MPPT. */
-function dispersao(c, reais, piso, pisoClasse, pares) {
+   duas: a soma do par e a corrente do MPPT. `viz`: a referencia dos vizinhos do inversor-dia, quando ela vale (refVizinhos). */
+function dispersao(c, reais, piso, pisoClasse, pares, viz) {
   if (!reais || !reais.size) return null;
   const v = [];
   for (const n of reais) { const x = c[n]; if (x != null) v.push([n, x]); }
   if (v.length < 3) return null;
-  const md = mediana(v.map((p) => p[1]));
+  const md = viz || mediana(v.map((p) => p[1]));   // com onze pares somados a mediana das reais e zero: vale a dos vizinhos
   if (!(md > piso)) return null;
   const classe = md > (pisoClasse == null ? piso : pisoClasse);
-  const fora = new Set(), mi = razoes(c).md;
-  if (classe && pares) for (const [n] of v) { const p = parDe(Number(n)); if (somadaEm(c[n], c[p], mi) || somadaEm(c[p], c[n], mi)) fora.add(Number(n)); }
+  const fora = new Set(), mi = viz || razoes(c).md;
+  if (classe && pares) for (const [n] of v) { const p = parDe(Number(n)); if (somadaNoDia(c[n], c[p], mi, viz) || somadaNoDia(c[p], c[n], mi, viz)) fora.add(Number(n)); }
   const w = v.filter((p) => !fora.has(Number(p[0])));
-  const u = w.length ? w : v;
+  // todos os pares somados: a soma do par dividida pelas duas (nenhuma entrada mede a propria string)
+  const u = w.length ? w : viz ? v.map(([n, x]) => [n, (x + (c[parDe(Number(n))] || 0)) / 2]) : v;
   let min = u[0];
   for (const p of u) if (p[1] < min[1] || (p[1] === min[1] && p[0] < min[0])) min = p;
   const mx = Math.max(...u.map((p) => p[1]));
@@ -133,8 +164,8 @@ function dispersao(c, reais, piso, pisoClasse, pares) {
     min_n: Number(min[0]), mortas, somadas: new Set([...fora].map((n) => Math.ceil(n / 2))).size };
 }
 
-/* o ALARME de uma string real, a partir dos dias em ordem: dias = [{ dia, x, md, xp, mi }] (corrente da string, mediana das
-   reais, corrente da PAR do MPPT e mediana das IRMAS, no pico; xp e mi opcionais). So contam dias VALIDOS (md > piso e x lido).
+/* o ALARME de uma string real, a partir dos dias em ordem: dias = [{ dia, x, md, xp, mi, viz }] (corrente da string, mediana das
+   reais, corrente da PAR do MPPT e mediana das IRMAS, no pico; viz = a referencia dos vizinhos, quando vale, e entao mi = viz; xp, mi e viz opcionais). So contam dias VALIDOS (md > piso e x lido).
    Devolve null (normal) ou { classe, pct, pct_dia, dia, desde, dias_fora, n_janela }:
    - somada: o ultimo dia valido com a leitura somada no MPPT (somadaEm: x <= MORTA_A e xp >= SOMADA x mi); `desde` = inicio do
      trecho final somado; `pct_alta` = a entrada alta em % da mediana das irmas (sg-str-somada). Vem ANTES da morta: e a zerada que
@@ -147,9 +178,9 @@ function alarme(dias, piso) {
   if (!v.length) return null;
   const u = v[v.length - 1];
   const r1 = (x) => Math.round(x * 1000) / 10;
-  if (somadaEm(u.x, u.xp, u.mi)) {
+  if (somadaNoDia(u.x, u.xp, u.mi, u.viz)) {
     let j = v.length - 1;
-    while (j > 0 && somadaEm(v[j - 1].x, v[j - 1].xp, v[j - 1].mi)) j -= 1;
+    while (j > 0 && somadaNoDia(v[j - 1].x, v[j - 1].xp, v[j - 1].mi, v[j - 1].viz)) j -= 1;
     return { classe: 'somada', pct: r1(u.r), pct_dia: r1(u.r), pct_alta: r1(u.xp / u.mi), dia: u.dia, desde: v[j].dia, dias_fora: v.length - j,
       n_janela: 1, ...(j === 0 ? { desde_o_inicio: 1 } : {}) };
   }
@@ -170,5 +201,5 @@ function alarme(dias, piso) {
     n_janela: Math.min(JANELA_FRACA, v.length), ...(j === 0 ? { desde_o_inicio: 1 } : {}) };
 }
 
-module.exports = { RAZAO_REAL, DIAS_REAL, MORTA_A, FRACA, JANELA_FRACA, IRMA_A, SOMADA, parDe, somadaEm, mediana, razoes, fundeEntradas,
+module.exports = { RAZAO_REAL, DIAS_REAL, MORTA_A, FRACA, JANELA_FRACA, IRMA_A, SOMADA, parDe, somadaEm, somadaNoDia, refVizinhos, mediana, razoes, fundeEntradas,
   indiceReais, dispersao, alarme };

@@ -25,6 +25,10 @@ function mundo() {
     const r = (f) => [].concat(...D.map((d, j) => iv.map((i) => f(d, i, j))));
     /* INV02 de M1 no dia 12: entrada 3 em zero com a 4 no dobro (leitura somada), entrada 7 em zero com a 8 normal (sem corrente), entrada 20 em 40 % (fraca) */
     M['sg_str_dia_' + a + '.json'] = { serie: r((d, i, j) => ({ d, inv: i, md: 10, pk: pk(i === 'INV02' && j === 2 ? { 2: 0, 3: 20, 6: 0, 19: 4 } : null), r: Array.from({ length: 24 }, (_, x) => (i === 'INV02' && x === 19 ? 41 : 100)) })) };
+    /* M2, nos dias 10 e 11: a maioria dos pares somada, a mediana própria dobrada (20) e a dos vizinhos em mv (10); o par 10 sombreado (11 A
+       com a outra em zero) e o par 12 com as duas lidas a 9 A. No dia 11 a razão do dia também saiu dobrada; no dia 10 a soma é só do pico */
+    if (u === 'M2') [0, 1].forEach((j) => Object.assign(M['sg_str_dia_' + a + '.json'].serie[j], { md: 20, mv: 10, pk: Array.from({ length: 24 }, (_, x) => (x > 21 ? 9 : x % 2 ? 0 : x === 18 ? 11 : 20)) },
+      j ? { r: Array.from({ length: 24 }, (_, x) => (x > 21 ? 45 : x % 2 ? 0 : x === 18 ? 55 : 100)) } : {}));
     M['sg_mppt_' + a + '.json'] = { serie: r((d, i) => ({ d, inv: i, n: 50, r: Array.from({ length: 12 }, (_, x) => (x === 4 ? .966 : 1)), i: Array(12).fill(1) })) };
     M['sg_curva_' + a + '.json'] = { serie: r((d, i) => ({ d, inv: i, h0: '06:00', p: [10, 20], t: [300, 310], lim: [0, 1], pdc: [11, 21], iso: [900, 900] })) };
     M['sg_str_' + a + '.json'] = { serie: r((d, i) => ({ d, inv: i, h0: '06:00', reais: 24, s: { 1: [10, 20] } })) };
@@ -53,6 +57,9 @@ async function julga(L, calado) {
     ok([...g.ef].join() === '65535,9850,9850,9850,9850,9850,9850,65535,9850', 'conversão só no dia inteiro e acima de 50 kWh: ' + [...g.ef].join());
     ok(g.lim[0] === 25 && g.ini[0] === 66 && un(S['sg_an_extra.json'].fim)[0] === 213, 'limitação em meios pontos; partida e parada em passos de 5 min');
     ok(g.nv[5] === 23 && g.som[5] === 1 && g.fra[5] === 1 && g.nv[4] === 24, 'par somado conta duas vivas; só a entrada em zero com a irmã normal falta: ' + [g.nv[5], g.som[5], g.fra[5]]);
+    ok([g.nv[7], g.som[7], g.fra[7], g.md[7]].join() === '24,11,0,1000', 'maioria dos pares somada: todas vivas, onze pares somados, nenhuma fraca, pela mediana dos vizinhos: ' + [g.nv[7], g.som[7], g.fra[7], g.md[7]]);
+    const P2 = un(S['sg_an_str_M2_TS1.json'].p); ok([0, 1, 18, 22].map((x) => P2[24 + x]).join() === '200,0,110,90', 'nesse dia, cada string em % dos vizinhos: ' + [0, 1, 18, 22].map((x) => P2[24 + x]));
+    const FR = un(S['sg_an_extra.json'].fr); ok(FR[7] === 90 && FR[6] === 100, 'a razão do dia só se refaz quando ela também saiu dobrada: ' + [FR[7], FR[6]]);
     ok(JSON.stringify([b.SOMC, b.FRAC]) === '[[[1,2]],[[1,20,40]]]', 'somada e fraca do último dia: ' + JSON.stringify([b.SOMC, b.FRAC]));
     ok(JSON.stringify(b.TRL) === '[[0,2,"A0","B"]]', 'a série que muda: ' + JSON.stringify(b.TRL));
     ok(g.rev[5] === 2 && JSON.stringify(b.REVC) === '[[1,3,5],[1,18,2]]' && b.revPos['2026-12M1'][2] === 1 && b.revPos['2026-12M1'][17] === 1, 'conexão reversa: código 534 = string 3, 565 = string 18');
@@ -73,7 +80,11 @@ async function julga(L, calado) {
 }
 const PLANTIOS = [
   ['o dia a mais cai no inversor seguinte', ['return j >= 0 && j < ND ? i * ND + j : -1; };\n  const C', 'return i * ND + j; };\n  const C']],
-  ['par somado vira string sem corrente', ['v2 >= 1.6 * r.md) || (v2 <= z && v1 >= 1.6 * r.md)', 'v2 >= 99 * r.md) || (v2 <= z && v1 >= 99 * r.md)']],
+  ['par somado vira string sem corrente', ['r.mv ? 1 : 1.6 * md', '99 * md']],
+  ['a mediana dobrada no lugar da dos vizinhos', ['md = r.mv || r.md, z', 'md = r.md, z']],
+  ['par sombreado vira string sem corrente', ['r.mv ? 1 : 1.6 * md', '1.6 * md']],
+  ['razão do dia refeita sem estar dobrada', ['r.mv && dobrado(r.r) ?', 'r.mv ?']],
+  ['razão do dia dobrada sem refazer', ['r.mv && dobrado(r.r) ? r.md / r.mv : 1', '1']],
   ['conversão aceita dia parcial', ['!r.parcial && r.ecc > 50', 'r.ecc > 50']],
   ['posição da string no código reverso', ['c - 547', 'c - 548']],
   ['a base não é a última', ["ev }) });\n  return", "ev }) });\n  await g('sg_an_depois.json', {});\n  return"]],

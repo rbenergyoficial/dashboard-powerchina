@@ -22,6 +22,10 @@
  *     `morta`; a S9 zerada com a par a 100 % continua `morta` (o M1/TS2/INV06); a par a 150 % (abaixo de 1,6x) tambem; a zerada que
  *     nunca foi real entra so como somada e conta no resumo; a dispersao do dia tira o par somado da mais forte e das sem corrente.
  *     A mediana e a das IRMAS: o dia da secao 3 com 11 strings mortas (mediana das reais 5,4 A) nao vira somada (a S20 a 12 A e sadia).
+ * 7 · sungrow-somada-vizinhos (16/12/2026): a maioria dos pares somada dobra a mediana do proprio inversor (M4/TS5/INV17 em 14/12/2026); a
+ *     referencia e a dos vizinhos (`mv`), as zeradas com a par viva sao `somada` mesmo abaixo de 1,6x, e o par com as duas zeradas segue
+ *     `morta`. Contraprovas: onze strings mortas de verdade (a par a 100 %), nuvem so nos vizinhos, 7 de 11 pares, menos de 3 vizinhos, e o
+ *     pico dos vizinhos em outra hora. O dia ja publicado ganha a referencia sem dado novo, e a segunda chamada nao regrava.
  *
  * uso: node scripts/ensaio-sungrow-str.js
  */
@@ -282,6 +286,56 @@ async function ensaio(libPath, mudo) {
     ok(d6.mortas === 2 && d6.somadas === 2 && d6.max_pct === 150 && d6.min_pct === 0 && d6.min_n === 9 && d6.n === 22,
       'dispersao do dia: o par somado fora da mais forte (150 %, nao 200 %) e das sem corrente (2: S9 e S12), 2 pares somados: ' + JSON.stringify(d6));
   }
+  /* ---------- 7 · sungrow-somada-vizinhos (16/12/2026): a maioria dos pares somada ---------- */
+  if (!mudo) console.log('7 · a maioria dos pares com a leitura somada: a referencia dos vizinhos');
+  { const STRT = require(/_plantio_lib_strings/.test(fs.readFileSync(libPath, 'utf8')) ? './_plantio_lib_strings.js' : './lib-strings.js');   // a mesma lib-strings que a lib-sungrow-str julgada le
+    const dV = diasDe('2026-10-01', 33), id7 = {}, sr = {}, gr = {};
+    for (let i = 1; i <= 6; i += 1) id7['E' + i] = { pos: 'M8/TS3/INV0' + i };
+    /* E1, nos 3 ultimos dias: nove pares com a soma (S1 a S17 em dobro), o par 10 inteiro a 0,9 e o par 11 sombreado (S21 a 1,2x, a S22 a zero:
+       so a referencia dos vizinhos no dia a diz somada); no ultimo, as duas do par 10 a zero. E2: onze mortas de verdade, a par a 100 %.
+       E3: sete pares de onze com a soma. E4 a E6 normais */
+    const par = (de, ate, a, b) => { const o = {}; for (let m = de; m <= ate; m += 1) { o[2 * m - 1] = a; o[2 * m] = b; } return o; };
+    for (const [i, d] of dV.entries()) { const fim = i >= 30;
+      SS.acumula(sr, gr, 'E1', [dia1(d, fim ? { f: Object.assign(par(1, 9, 2, 0), i === 32 ? { 19: 0, 20: 0 } : { 19: 0.9, 20: 0.9 }, { 21: 1.2, 22: 0 }) } : {})], 7);
+      SS.acumula(sr, gr, 'E2', [dia1(d, fim ? { f: par(1, 11, 1, 0) } : {})], 7);
+      SS.acumula(sr, gr, 'E3', [dia1(d, fim ? { f: par(1, 7, 2, 0) } : {})], 7);
+      for (const n of ['E4', 'E5', 'E6']) SS.acumula(sr, gr, n, [dia1(d, {})], 7); }
+    const roda = async (M, s, g, ident) => { const antes = JSON.stringify([...M.store]), grav = [];
+      const r = await SS.produtos({ strRodada: s, g5Rodada: g, ident: ident || id7, mEtcs: ['M8_TS3'], vale: () => true, leAnterior: M.leAnterior, escreve: async (n, o) => { grav.push(n); return M.escreve(n, o); }, pesos: {}, agora: 'x', dias5: 7, diasStr: 180 });
+      return { r, grav, igual: antes === JSON.stringify([...M.store]), al: (M.store.get('sg_str_alarme.json') || {}).serie || [], dia: (M.store.get('sg_str_dia_M8_TS3.json') || {}).serie || [], reg: (M.store.get('sg_str_alarme.json') || {}).regra || {} }; };
+    const M7 = memoria(), R7 = await roda(M7, sr, gr), de = (inv, n, R) => (R || R7).al.find((a) => a.inv === inv && a.str === n) || {};
+    const mvs = R7.dia.filter((l) => l.mv != null).map((l) => l.inv + ' ' + l.d + ' ' + l.md + '>' + l.mv);
+    ok(mvs.join() === [30, 31, 32].map((i) => 'INV01 ' + dV[i] + ' 24>12').join(), 'a referencia dos vizinhos so no inversor com a maioria dos pares somada, nos 3 dias: ' + mvs.join(', '));
+    const pares = [2, 4, 6, 8, 10, 12, 14, 16, 18].map((n) => de('INV01', n));
+    ok(pares.every((a) => a.classe === 'somada' && a.pct_alta === 200 && a.irmas_a === 12 && a.ref_vizinhos === 1 && a.desde === dV[30] && a.dias_fora === 3), 'as nove zeradas com a soma na par sao somadas, a 200 % dos vizinhos: ' + JSON.stringify(pares[0]));
+    ok(de('INV01', 22).classe === 'somada' && de('INV01', 22).pct_alta === 120 && de('INV01', 22).desde === dV[30], 'a zerada do par sombreado (a par a 1,2x) tambem e somada nesse inversor: ' + JSON.stringify(de('INV01', 22)));
+    ok(de('INV01', 19).classe === 'morta' && de('INV01', 20).classe === 'morta', 'o par com as duas zeradas segue sem corrente: ' + [de('INV01', 19).classe, de('INV01', 20).classe].join());
+    const m2 = R7.al.filter((a) => a.inv === 'INV02'); ok(m2.length === 11 && m2.every((a) => a.classe === 'morta'), 'onze strings mortas com a par a 100 % seguem sem corrente: ' + m2.map((a) => 'S' + a.str + ' ' + a.classe).join(', '));
+    const m3 = R7.al.filter((a) => a.inv === 'INV03'); ok(m3.length === 7 && m3.every((a) => a.classe === 'somada' && a.irmas_a === 12 && a.ref_vizinhos == null), 'sete pares de onze: somadas pela propria mediana, sem a referencia dos vizinhos: ' + m3.length);
+    ok(R7.al.every((a) => ['INV01', 'INV02', 'INV03'].includes(a.inv)), 'nenhum alarme nos vizinhos');
+    const d7 = R7.r.disp.get('M8/TS3/INV01|' + dV[31]) || {}; ok(d7.somadas === 10 && d7.mortas === 0 && d7.min_n === 19 && d7.min_pct === 90 && d7.med === 12, 'dispersao do dia: dez pares somados e nenhuma sem corrente, a mais fraca a 90 % dos vizinhos: ' + JSON.stringify(d7));
+    const pk11 = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [i + 1, i % 2 ? 0 : i === 20 ? 18 : 24])), dt = STRT.dispersao(pk11, new Set(Object.keys(pk11).map(Number)), 0.2, 3, true, 12) || {};
+    ok(dt.somadas === 11 && dt.mortas === 0 && dt.min_pct === 75 && dt.min_n === 21 && dt.max_pct === 100, 'onze pares de onze somados: a metade da soma de cada par, nunca zero: ' + JSON.stringify(dt));
+    ok(/outros inversores do eletrocentro/.test(R7.reg.somada || ''), 'a regra publicada diz a referencia dos vizinhos');
+    // os dias ja publicados sem a referencia: a rodada sem dado novo a poe, e a seguinte nao regrava
+    const ant = M7.store.get('sg_str_dia_M8_TS3.json'); ant.serie.forEach((l) => { delete l.mv; });
+    const R7b = await roda(M7, {}, {}), R7c = await roda(M7, {}, {});
+    ok(R7b.dia.filter((l) => l.mv === 12).length === 3 && R7b.grav.includes('sg_str_dia_M8_TS3.json') && de('INV01', 2, R7b).classe === 'somada', 'o dia ja publicado ganha a referencia sem dado novo');
+    ok(R7c.igual && !R7c.grav.includes('sg_str_dia_M8_TS3.json'), 'a chamada seguinte nao regrava o diario: ' + R7c.grav.join());
+    // a referencia que deixa de valer sai da linha (os vizinhos corrigidos depois)
+    { const a = M7.store.get('sg_str_dia_M8_TS3.json'); a.serie.forEach((l) => { if (l.d === dV[31] && l.inv !== 'INV01') l.md = 24; }); const R = await roda(M7, {}, {});
+      ok(R.dia.filter((l) => l.mv != null).length === 2, 'a referencia que deixa de valer sai da linha: ' + R.dia.filter((l) => l.mv != null).length); }
+    // a regra, direto: L = [inv, hora, mediana]
+    const l0 = { inv: 'A', h: '12:00', md: 24, pk: Array.from({ length: 24 }, (_, i) => (i > 21 ? 0 : i % 2 ? 0 : 24)) };
+    const viz = (...v) => [l0, ...v.map((x, i) => ({ inv: 'V' + i, h: x[0], md: x[1], pk: [] }))];
+    ok(STRT.refVizinhos(l0, viz(['12:00', 12], ['12:10', 12]), 3) === null, 'menos de 3 vizinhos: sem referencia');
+    ok(STRT.refVizinhos(l0, viz(['12:30', 12], ['11:30', 12.5], ['12:10', 11], ['08:00', 22], ['08:05', 22], ['08:10', 22], ['08:15', 22]), 3) === 12, 'os vizinhos com o pico a ate 30 min valem antes dos de outra hora');
+    ok(STRT.refVizinhos(l0, viz(['09:00', 12], ['15:00', 12], ['12:10', 12]), 3) === 12, 'sem 3 na mesma hora, valem todos');
+    ok(STRT.refVizinhos({ ...l0, md: 12, pk: Array(24).fill(12) }, viz(['12:00', 5], ['12:00', 5], ['12:00', 5]), 3) === null, 'nuvem so nos vizinhos, sem par zerado: sem referencia');
+    ok(STRT.refVizinhos({ ...l0, md: 5.54, pk: [5.6, 6.9, 5.5, 6.8, 5.5, 6.6, 5.6, 6.4, 5.1, 6.1, 0.2, 1.7, 0.2, 1.3, 0.4, 1.1, 0.3, 1.3, 0.4, 1.1, 0.3, 1.2, 0, 0] }, viz(['12:00', 3.41], ['12:00', 3.41], ['12:00', 3.41]), 3) === null,
+      'a regra dos pares: seis pares com uma a zero e a outra quase a zero nao sao soma (M3/TS7/INV20 em 07/06/2026)');
+    ok(STRT.refVizinhos({ ...l0, md: 8, pk: l0.pk.map((x) => x && 8) }, viz(['12:00', 5.5], ['12:00', 5.5], ['12:00', 5.5]), 3) === null, 'a propria a 1,45x a dos vizinhos: sem referencia');
+  }
   return falhas;
 }
 
@@ -320,14 +374,14 @@ async function ensaio(libPath, mudo) {
     await planta('arquivo sem a troca', 'if (!vale({ d, sn, inv }, u, ts)) continue;', '', /^na troca/);
     await planta('arquivo regrava sem mudar', 'if (!mudou) return;', '', /^segunda chamada com o mesmo disco/);
     await planta('arquivo com a janela de 7 dias', 'const serie = [...tudo.keys()].sort().map((d) => tudo.get(d));', 'const serie = [...tudo.keys()].sort().slice(-1).map((d) => tudo.get(d));', /^um arquivo por inversor e mes/);
-    await planta('alarme pela mediana das irmas', 'const mds = ls.map((l) => STRL.mediana([...R.reais].map((n) => l.pk[n - 1]).filter((x) => x != null)));', 'const mds = ls.map((l) => l.md);', /^mediana das REAIS/);
-    await planta('regrava sem dado novo', 'if (!trocou && ant && !tirados) continue;', 'if (false) continue;', /^segunda chamada sem dado novo/);
+    await planta('alarme pela mediana das irmas', 'const mds = ls.map((l) => l.mv || STRL.mediana([...R.reais].map((n) => l.pk[n - 1]).filter((x) => x != null)));', 'const mds = ls.map((l) => l.md);', /^mediana das REAIS/);
+    await planta('regrava sem dado novo', 'if (!trocou && ant && !tirados && !refeitas) continue;', 'if (false) continue;', /^segunda chamada sem dado novo/);
     await planta('parcial reenviado vence no diario', 'if (a && a.sn === l.sn && a.na != null && a.na > l.na) continue;', '', /^zip parcial reenviado/);
     await planta('parcial reenviado vence no 5 min', 'if (aC && aC.sn === l.sn && lidas(aC) > lidas(l.cv)) continue;', '', /^zip parcial reenviado/);
-    await planta('troca tardia sem regravar o diario', 'if (!trocou && ant && !tirados) continue;', 'if (!trocou && ant) continue;', /^troca descoberta depois/);
+    await planta('troca tardia sem regravar o diario', 'if (!trocou && ant && !tirados && !refeitas) continue;', 'if (!trocou && ant && !refeitas) continue;', /^troca descoberta depois/);
     await planta('troca tardia sem regravar o 5 min', 'if (!novo.length && antS && antC && !tiradosG) {', 'if (!novo.length && antS && antC) {', /^e o 5 min tambem/);
     await planta('ms em UTC', "ms: Date.parse(d + 'T03:00:00Z')", "ms: Date.parse(d + 'T00:00:00Z')", /^ms do dia em BRT/);
-    await planta('dispersao sem o piso de classe', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true)', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, 0, true)', /^dia escuro/);
+    await planta('dispersao sem o piso de classe', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true, l.mv)', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, 0, true, l.mv)', /^dia escuro/);
     await planta('entradas sem o historico anterior', "STRL.fundeEntradas((entAnt && entAnt.entradas) || [], obs, PISO_A)", 'STRL.fundeEntradas([], obs, PISO_A)', /^a entrada real que so o historico/);
     await planta('placa sem dividir pela string', 'Math.round(PLACA[u].modulos / MOD_POR_STRING)', 'PLACA[u].modulos', /^M8 com 44 strings reais/);
     await planta('grade so da geracao (sem a meia hora da ponta)', 'const m0 = Math.floor(g0 / 30) * 30, m1 = Math.min(1435, Math.floor(g1 / 30) * 30 + 25),', 'const m0 = g0, m1 = g1,', /^grade de 5 min/);
@@ -336,13 +390,20 @@ async function ensaio(libPath, mudo) {
     await planta('curva publicada sem o isolamento', 'lim: l.cv.lim, iso: l.cv.iso, nom: l.cv.nom });', 'lim: l.cv.lim });', /^a curva publicada leva o isolamento/);
     await planta('diario sem a janela', 'sDia[k] = ks.filter((c) => c.slice(0, 10) >= corte).map((c) => tudo.get(c));', 'sDia[k] = ks.map((c) => tudo.get(c));', /^janela do diario/);
     // sg-str-somada (18/11/2026)
-    await planta('alarme sem a corrente da par', ', xp: l.pk[p - 1], mi: l.md }))', ', mi: l.md }))', /^par somado: a S2/);
-    await planta('somada pela mediana das reais', ', xp: l.pk[p - 1], mi: l.md }))', ', xp: l.pk[p - 1], mi: mds[i] }))', /^e nenhuma somada nesse dia/);
+    await planta('alarme sem a corrente da par', ', xp: l.pk[p - 1], mi: l.mv || l.md, viz: l.mv }))', ', mi: l.md }))', /^par somado: a S2/);
+    await planta('somada pela mediana das reais', ', xp: l.pk[p - 1], mi: l.mv || l.md, viz: l.mv }))', ', xp: l.pk[p - 1], mi: mds[i] }))', /^e nenhuma somada nesse dia/);
     await planta('a zerada nunca real fora da lista', "if (!al || (!real && al.classe !== 'somada')) continue;", 'if (!al || !real) continue;', /^a zerada que nunca foi real/);
     await planta('resumo sem a zerada fora da apuracao', 'n += som.filter((a) => a.fora_da_apuracao).length;', '', /^no resumo a zerada/);
-    await planta('dispersao sem os pares do MPPT', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true)', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A)', /^dispersao do dia: o par somado/);
+    await planta('dispersao sem os pares do MPPT', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A, true, l.mv)', 'STRL.dispersao(c, reaisDe(u, ts, l.inv), 0.2, PISO_A)', /^dispersao do dia: o par somado/);
     await planta('somada antes da sem corrente', 'const ORD = { morta: 0, somada: 1, fraca: 2 };', 'const ORD = { morta: 0, somada: -1, fraca: 2 };', /^a ordem da lista/);
     await planta('regra sem a somada', "      somada: 'par do MPPT", "      somadaX: 'par do MPPT", /^a regra publicada/);
+    // sungrow-somada-vizinhos (16/12/2026)
+    await planta('o defeito de 14/12/2026 (alarme pela mediana dobrada)', 'mi: l.mv || l.md, viz: l.mv }))', 'mi: l.md }))', /^as nove zeradas/);
+    await planta('par sombreado sem corrente', 'mi: l.mv || l.md, viz: l.mv }))', 'mi: l.mv || l.md }))', /^a zerada do par sombreado/);
+    await planta('o dia sem juizo com metade das entradas a zero', 'ls.map((l) => l.mv || STRL.mediana(', 'ls.map((l) => STRL.mediana(', /^o par com as duas zeradas/);
+    await planta('dispersao sem a referencia', '0.2, PISO_A, true, l.mv)', '0.2, PISO_A, true)', /^dispersao do dia: dez pares/);
+    await planta('dia publicado sem a referencia', '&& !tirados && !refeitas) continue;', '&& !tirados) continue;', /^o dia ja publicado ganha/);
+    await planta('referencia velha fica na linha', 'if (mv == null) delete l.mv; else l.mv = mv;', 'if (mv != null) l.mv = mv;', /^a referencia que deixa de valer/);
   } finally { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); }
   /* os plantios na LIB-STRINGS: a copia mudada dela, e uma copia da lib-sungrow-str que a le */
   const srcS = fs.readFileSync(path.join(__dirname, 'lib-strings.js'), 'utf8');
@@ -362,13 +423,19 @@ async function ensaio(libPath, mudo) {
     { fs.writeFileSync(tmpS, srcS); fs.writeFileSync(tmpL, src.split("require('./lib-strings.js')").join("require('./_plantio_lib_strings.js')"));
       const r = await ensaio(tmpL, true); if (r.length) falhasTotal.push('a copia da lib-strings sem mudanca reprovou: ' + r[0]);
       console.log((r.length ? '  FALHA ' : '  ok   ') + 'a copia da lib-strings sem mudanca passa (controle dos plantios dela)'); }
-    await plantaStr('par somado classificado como sem corrente', 'if (somadaEm(u.x, u.xp, u.mi)) {', 'if (false) {', /^par somado: a S2/);
+    await plantaStr('par somado classificado como sem corrente', 'if (somadaNoDia(u.x, u.xp, u.mi, u.viz)) {', 'if (false) {', /^par somado: a S2/);
     await plantaStr('limiar da somada em 1,2x', 'const SOMADA = 1.6;', 'const SOMADA = 1.2;', /^a S12 a zero com a S11 a 1,5x/);
     await plantaStr('par do MPPT errado', 'const parDe = (n) => (n % 2 ? n + 1 : n - 1);', 'const parDe = (n) => n + 1;', /^par somado/);
     await plantaStr('a zerada com a par a 100 % como somada', 'x <= MORTA_A && xp >= SOMADA * mi;', 'x <= MORTA_A && xp >= 0.9 * mi;', /^a S9 a zero com a S10 a 100 %/);
-    await plantaStr('dispersao com o par somado', "if (classe && pares) for (const [n] of v) { const p = parDe(Number(n)); if (somadaEm(c[n], c[p], mi) || somadaEm(c[p], c[n], mi)) fora.add(Number(n)); }", '', /^dispersao do dia: o par somado/);
-    await plantaStr('dispersao pela mediana das reais', 'const fora = new Set(), mi = razoes(c).md;', 'const fora = new Set(), mi = md;', /^e a dispersao desse dia conta as 11/);
-    await plantaStr('desde da somada sem o trecho', 'while (j > 0 && somadaEm(v[j - 1].x, v[j - 1].xp, v[j - 1].mi)) j -= 1;', '', /^par somado: a S2/);
+    await plantaStr('dispersao com o par somado', "if (classe && pares) for (const [n] of v) { const p = parDe(Number(n)); if (somadaNoDia(c[n], c[p], mi, viz) || somadaNoDia(c[p], c[n], mi, viz)) fora.add(Number(n)); }", '', /^dispersao do dia: o par somado/);
+    await plantaStr('dispersao pela mediana das reais', 'const fora = new Set(), mi = viz || razoes(c).md;', 'const fora = new Set(), mi = md;', /^e a dispersao desse dia conta as 11/);
+    await plantaStr('desde da somada sem o trecho', 'while (j > 0 && somadaNoDia(v[j - 1].x, v[j - 1].xp, v[j - 1].mi, v[j - 1].viz)) j -= 1;', '', /^par somado: a S2/);
+    // sungrow-somada-vizinhos (16/12/2026)
+    await plantaStr('sem a referencia dos vizinhos', 'if (!(l.md > piso)) return null;', 'return null;', /^a referencia dos vizinhos so/);
+    await plantaStr('a referencia sem olhar a mediana propria', 'l.md < SOMADA * ref || ', '', /^a referencia dos vizinhos so|^sete pares/);
+    await plantaStr('onze mortas como somadas', ' || pares.filter((p) => somadaEm(p[0], p[1], ref)).length * 2 < pares.length) return null;', ') return null;', /^a regra dos pares/);
+    await plantaStr('vizinhos de outra hora', 'const W = perto.length >= VIZ_N ? perto : V;', 'const W = V;', /^os vizinhos com o pico/);
+    await plantaStr('um vizinho basta', 'const VIZ_N = 3,', 'const VIZ_N = 1,', /^menos de 3 vizinhos/);
   } finally { for (const f of [tmpS, tmpL]) if (fs.existsSync(f)) fs.unlinkSync(f); }
   console.log(falhasTotal.length ? '\nREPROVADO: ' + falhasTotal.length + '\n  ' + falhasTotal.join('\n  ') : '\nAPROVADO');
   process.exit(falhasTotal.length ? 1 : 0);

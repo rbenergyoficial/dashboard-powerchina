@@ -10,7 +10,8 @@
  * Nenhuma conta nova sobre a medida: a lib só reorganiza o que o gen-sungrow e o gen-inv-logger já publicaram. As duas contas que faz
  * estão ditas aqui: conversão do dia = energia CA ÷ energia CC, só no dia inteiro e com mais de 50 kWh; string "viva" = corrente no pico
  * acima de 10 % da mediana das irmãs, e o par do MPPT com uma entrada em zero e a outra em 1,6 vez a mediana ou mais conta como LEITURA
- * SOMADA (as duas vivas), nunca como string sem corrente.
+ * SOMADA (as duas vivas), nunca como string sem corrente. No dia em que a maioria dos pares do inversor está assim, a mediana das irmãs
+ * dobra junto: a fonte traz em `mv` a dos vizinhos, que vale no lugar dela.
  *
  * Posição de uma célula: c = inversor × ND + dia. Sem leitura = 65535 (2 bytes) ou 255 (1 byte). Dia fora da janela NÃO entra (cel = -1):
  * as fontes não fecham no mesmo dia (a disponibilidade espera a irradiância), e um dia a mais cairia no inversor seguinte.
@@ -28,6 +29,13 @@ const zj = (o) => z64(Buffer.from(JSON.stringify(o)));
 const cl = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
 const hm = (s) => (s ? +s.slice(0, 2) * 12 + Math.floor(+s.slice(3, 5) / 5) : X8);
 const codStr = (c) => { c = +c; return c >= 532 && c <= 547 ? c - 531 : c >= 564 && c <= 579 ? c - 547 : 0; };   // conexão reversa da string 1 a 32
+
+/* a razão do dia também saiu contra a mediana dobrada? Só se, nela, metade dos pares com corrente tem uma entrada em zero; a soma que
+   aparece só na hora do pico (M1/TS7/INV02 em 19/07/2026) deixa a razão do dia certa */
+function dobrado(r) {
+  let n = 0, z = 0; for (let m = 0; r && m < 12; m++) { const a = r[2 * m], b = r[2 * m + 1]; if (a == null || b == null || Math.max(a, b) < 10) continue; n++; if (Math.min(a, b) < 10) z++; }
+  return n > 0 && z * 2 >= n;
+}
 
 async function monta(le, grava, opc) {
   opc = opc || {};
@@ -86,17 +94,18 @@ async function monta(le, grava, opc) {
     const P = new Uint8Array(n * ND * 24).fill(X8), M = new Uint16Array(n * ND).fill(X16);
     for (const r of (await exige('sg_str_dia_' + a + '.json')).serie) {
       const x0 = gI[r.inv], i = kI[t + '/' + r.inv], c = cel(i, r.d); if (c < 0) continue;
-      const d = dI(r.d), z = .1 * r.md; M[x0 * ND + d] = cl(r.md * 100, 0, 65000); G.md[c] = M[x0 * ND + d];
-      for (let x = 0; x < 24; x++) if (r.pk[x] != null && r.md > 0) P[(x0 * ND + d) * 24 + x] = cl(r.pk[x] / r.md * 100, 0, 250);
-      if (!(r.md > 3)) continue;
+      const d = dI(r.d), md = r.mv || r.md, z = .1 * md; M[x0 * ND + d] = cl(md * 100, 0, 65000); G.md[c] = M[x0 * ND + d];
+      for (let x = 0; x < 24; x++) if (r.pk[x] != null && md > 0) P[(x0 * ND + d) * 24 + x] = cl(r.pk[x] / md * 100, 0, 250);
+      if (!(md > 3)) continue;
+      const fr1 = r.mv && dobrado(r.r) ? r.md / r.mv : 1, som1 = r.mv ? 1 : 1.6 * md;   // mv: a maioria dos pares do inversor somada; a zerada com a par viva (mais de 1 A) é somada
       let viv = 0, som = 0, fra = 0, m1 = 999, w1 = 0;
       for (let m = 0; m < 12; m++) {
         const v1 = r.pk[2 * m] || 0, v2 = r.pk[2 * m + 1] || 0;
-        if ((v1 <= z && v2 >= 1.6 * r.md) || (v2 <= z && v1 >= 1.6 * r.md)) { viv += 2; som++; if (r.d === fim) SOMC.push([i, m + 1]); }
-        else [v1, v2].forEach((v, y) => { if (v > z) viv++; if (v > z && v < .5 * r.md) { fra++; if (r.d === fim) FRAC.push([i, 2 * m + y + 1, Math.round(v / r.md * 100)]); } });
+        if ((v1 <= z && v2 > z && v2 >= som1) || (v2 <= z && v1 > z && v1 >= som1)) { viv += 2; som++; if (r.d === fim) SOMC.push([i, m + 1]); }
+        else [v1, v2].forEach((v, y) => { if (v > z) viv++; if (v > z && v < .5 * md) { fra++; if (r.d === fim) FRAC.push([i, 2 * m + y + 1, Math.round(v / md * 100)]); } });
       }
       G.nv[c] = viv; G.som[c] = som; G.fra[c] = fra;
-      for (let x = 0; x < 24; x++) if (r.pk[x] > z && r.r && r.r[x] != null && r.r[x] < m1) { m1 = r.r[x]; w1 = x + 1; }
+      for (let x = 0; x < 24; x++) if (r.pk[x] > z && r.r && r.r[x] != null && r.r[x] * fr1 < m1) { m1 = r.r[x] * fr1; w1 = x + 1; }
       if (w1) { fr[c] = cl(m1, 0, 250); fk[c] = w1; }
     }
     for (const r of (await exige('sg_mppt_' + a + '.json')).serie) {
