@@ -52,6 +52,7 @@ const { execFile } = require('child_process');
 const GEN = path.join(__dirname, 'gen-malha-estado.js');
 const LIB = path.join(__dirname, 'lib-le-dados.js');
 const LIB_C = path.join(__dirname, 'lib-conteiner.js');   // o mutante mora no temporario: as libs pelo caminho inteiro
+const LIB_F = path.join(__dirname, 'lib-conferencias-fora.js');   // saude-auditoria-ons (16/12/2026)
 const AGENDA_REAL = path.join(__dirname, '..', 'relogio', 'agenda.json');
 const G = require(GEN);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-malha-'));
@@ -484,7 +485,7 @@ function chkEstoura(oque) {
 function mutante(nome, trocas) {
   const orig = fs.readFileSync(GEN, 'utf8').replace(/\r\n/g, '\n');
   let src = orig;
-  for (const [de, para] of trocas.concat([["require('./lib-le-dados')", 'require(' + JSON.stringify(LIB) + ')'], ["require('./lib-conteiner')", 'require(' + JSON.stringify(LIB_C) + ')']])) {
+  for (const [de, para] of trocas.concat([["require('./lib-le-dados')", 'require(' + JSON.stringify(LIB) + ')'], ["require('./lib-conteiner')", 'require(' + JSON.stringify(LIB_C) + ')'], ["require('./lib-conferencias-fora')", 'require(' + JSON.stringify(LIB_F) + ')']])) {
     const n = src.split(de).length - 1;
     if (n !== 1) throw new Error('plantio ' + nome + ': ancora achada ' + n + ' vezes (a linha do gerador mudou: atualizar a ancora do plantio, isto NAO e deteccao): ' + de.slice(0, 70));
     src = src.replace(de, () => para);

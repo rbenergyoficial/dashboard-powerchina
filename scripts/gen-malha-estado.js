@@ -601,17 +601,12 @@ async function leExecucoes(agenda) {
 }
 /* malha-sem-mesa (19/10/2026, decisão do humano): conferências que NÃO entram na Malha de Dados. A auditoria do registro da mesa de
  * operação contra o ONS reprova por divergência de dado real, e isso vai para um painel próprio; aqui, uma execução vermelha SÓ por
- * esses passos conta como verde. Qualquer outro passo vermelho no mesmo workflow continua vermelho. */
-const CONFERENCIAS_FORA = { 'ons-consolidado.yml': ['Auditar o registro do PPC contra o ONS'] };
+ * esses passos conta como verde. Qualquer outro passo vermelho no mesmo workflow continua vermelho. A lista e a regra moram em
+ * lib-conferencias-fora.js desde 16/12/2026 (saude-auditoria-ons), uma escrita só para a Malha e para a Saúde dos serviços. */
+const { CONFERENCIAS_FORA, soConferencia } = require('./lib-conferencias-fora');
 async function semConferenciaFora(api, repo, tk, runId, passos, c) {
   const jj = await gh(api + '/repos/' + repo + '/actions/runs/' + runId + '/jobs?per_page=50', tk);
-  const falhos = [];
-  for (const job of jj.jobs || []) {
-    const st = (job.steps || []).filter((s) => GH_VERMELHO.includes(s.conclusion)).map((s) => s.name);
-    if (GH_VERMELHO.includes(job.conclusion) && !st.length) return c;   // job vermelho sem passo vermelho (cancelado, sem runner): fica vermelho
-    falhos.push(...st);
-  }
-  return falhos.length && falhos.every((n) => passos.includes(n)) ? 'success' : c;
+  return soConferencia(jj.jobs, passos) ? 'success' : c;   // job vermelho sem passo vermelho (cancelado, sem runner): fica vermelho
 }
 /* proc (lote malha-v2, regra aprovada pelo humano em 19/10/2026): vermelho sozinho NAO derruba a etapa. Um passo de auditoria
  * que reprova por dado real pinta o workflow de vermelho enquanto o gerador dele gravou normalmente (no ar em 19/10: `fa` com

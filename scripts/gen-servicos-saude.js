@@ -10,6 +10,8 @@
  *   · agenda    `relogio/agenda.json`: a tela calcula a proxima execucao (contagem regressiva);
  *   · exec      as execucoes do Actions das ultimas 24 horas DE RELOGIO (a ultima ainda correndo): inicio, duracao e resultado;
  *   · falhas    o passo em que parou a ultima falha de cada workflow da janela, e quantos passos certos ha antes e depois;
+ *   · auditorias o mesmo, da ultima execucao que so reprovou numa conferencia de dado real (lib-conferencias-fora: resultado 4, "auditoria
+ *               com achados"; lote saude-auditoria-ons, 16/12/2026, humano: "marque o ONS consolidado como auditoria com achados");
  *   · avisos    as issues `alerta-automatico` abertas e as dos ultimos 8 dias, com a conta dos e-mails de cada dia (alerta-ruido:
  *               sem rotulo de e-mail = um na abertura e um no fechamento; `email-enviado` = um na troca do rotulo e um no fechamento;
  *               `sem-email` e `email-pendente` = nenhum; `resumido` = o resumo das 07:00 do dia seguinte ao fechamento, um por dia).
@@ -28,6 +30,7 @@ const zlib = require('zlib');
 const http = require('http');
 const https = require('https');
 const LC = require('./lib-conteiner');
+const { CONFERENCIAS_FORA, soConferencia } = require('./lib-conferencias-fora');
 
 const CONTEINER = 'dados', OUT_BLOB = 'servicos_saude.json', VIGIA_BLOB = 'relogio_saude.json';
 const HORA = 3600e3, DIA = 86400e3, BRT = 3 * HORA, ND = 8, NH = 24;
@@ -79,9 +82,10 @@ async function leRuns(agoraMs, h0) {
 }
 const wfDe = (r) => String(r.path || '').split('/').pop().split('@')[0];
 
-/* as execucoes de cada workflow vigiado: [segundos desde h0, duracao em s, resultado]; `ult` guarda o id da ultima falha */
+/* as execucoes de cada workflow vigiado: [segundos desde h0, duracao em s, resultado]; `ids` o id e o inicio de cada execucao, na mesma ordem (a
+   ultima falha sai do reclassifica) */
 function execucoes(runs, wfs, h0, agoraMs) {
-  const wf = {}, ult = {};
+  const wf = {}, ids = {};
   for (const r of runs) {
     const w = wfDe(r), t = Date.parse(r.run_started_at || r.created_at);
     if (!wfs.includes(w)) continue;
@@ -90,11 +94,23 @@ function execucoes(runs, wfs, h0, agoraMs) {
     if (r.conclusion != null && !(r.conclusion in RES)) throw new Error('GitHub: conclusao desconhecida em ' + w + ': ' + r.conclusion);
     const c = r.conclusion == null ? 3 : RES[r.conclusion];
     const d = c === 3 ? 0 : Math.max(0, Math.round((Date.parse(r.updated_at) - t) / 1e3));
-    (wf[w] = wf[w] || []).push([Math.max(0, Math.round((t - h0) / 1e3)), d, c]);
-    if (c === 1 && (!ult[w] || t > ult[w].t)) ult[w] = { id: r.id, t };
+    (wf[w] = wf[w] || []).push([Math.max(0, Math.round((t - h0) / 1e3)), d, c, { id: r.id, t }]);
   }
-  for (const w in wf) wf[w].sort((a, b) => a[0] - b[0]);
-  return { wf, ult };
+  for (const w in wf) { wf[w].sort((a, b) => a[0] - b[0]); ids[w] = wf[w].map((x) => x.pop()); }
+  return { wf, ids };
+}
+/* saude-auditoria-ons: a falha que so reprovou numa conferencia de dado real (`so[id] === true`) vira 4; refaz a ultima falha (`ult`) e a ultima
+   auditoria com achados (`aud`) */
+function reclassifica(X, so) {
+  const ult = {}, aud = {};
+  for (const w in X.wf) X.wf[w].forEach((x, i) => {
+    const r = X.ids[w][i];
+    if (x[2] === 1 && so[r.id] === true) x[2] = 4;
+    const alvo = x[2] === 1 ? ult : x[2] === 4 ? aud : null;
+    if (alvo && (!alvo[w] || r.t > alvo[w].t)) alvo[w] = r;
+  });
+  X.ult = ult; X.aud = aud;
+  return X;
 }
 /* em que passo parou: o primeiro vermelho, com os passos de verdade certos antes e depois (preparo e fecho do executor nao contam) */
 const RE_CASCA = /^(Set up job|Complete job|Post )/;
@@ -157,7 +173,7 @@ const PROIBIDO = [[/AccountKey|SharedAccessSignature|\bsig=|Bearer |DefaultEndpo
   [/[\w.+-]+@[\w-]+\.[\w.]+/, 'e-mail'], [/https?:\/\//i, 'endereco']];
 function confere(o, agoraMs) {
   const E = [], e = (m) => E.push(m), int = (x) => Number.isInteger(x) && x >= 0;
-  const chaves = ['versao', 'gerado', 'agenda', 'vigia', 'exec', 'falhas', 'd0', 'avisos', 'emails_dia'];
+  const chaves = ['versao', 'gerado', 'agenda', 'vigia', 'exec', 'falhas', 'auditorias', 'd0', 'avisos', 'emails_dia'];
   for (const k of Object.keys(o)) if (!chaves.includes(k)) e('chave fora do contrato: ' + k);
   for (const k of chaves) if (!(k in o)) e('falta ' + k);
   if (E.length) return E;
@@ -176,10 +192,12 @@ function confere(o, agoraMs) {
     let ant = -1;
     for (const x of o.exec.wf[w]) {
       n++;
-      if (x.length !== 3 || !x.every(int) || x[2] > 3 || x[0] >= NH * 3600 + 60 || x[0] < ant) { e(w + ': execucao fora do contrato ' + JSON.stringify(x)); break; }
+      if (x.length !== 3 || !x.every(int) || x[2] > 4 || x[0] >= NH * 3600 + 60 || x[0] < ant) { e(w + ': execucao fora do contrato ' + JSON.stringify(x)); break; }
+      if (x[2] === 4 && !CONFERENCIAS_FORA[w]) { e(w + ': auditoria com achados num workflow sem conferencia de dado real'); break; }
       ant = x[0];
     }
     if (o.exec.wf[w].some((x) => x[2] === 1) !== (w in o.falhas)) e(w + ': a falha e o passo dela nao concordam');
+    if (o.exec.wf[w].some((x) => x[2] === 4) !== (w in o.auditorias)) e(w + ': a auditoria com achados e o passo dela nao concordam');
   }
   if (!n) e('nenhuma execucao em 24 horas: o proprio job deveria estar na lista');
   if (o.emails_dia.length !== ND || !o.emails_dia.every(int)) e('emails_dia');
@@ -209,19 +227,25 @@ async function main() {
   const agenda = JSON.parse(fs.readFileSync(process.env.AGENDA_JSON || path.join(__dirname, '..', 'relogio', 'agenda.json'), 'utf8'));
   const vigia = await leVigia(), h0 = inicioJanela(agoraMs);
   const X = execucoes(await leRuns(agoraMs, h0), vigia.wf.map((w) => w.wf), h0, agoraMs);
-  const falhas = {};
-  for (const w of Object.keys(X.ult).sort()) {
-    const j = await gh('/actions/runs/' + X.ult[w].id + '/jobs?per_page=100');
-    falhas[w] = { id: X.ult[w].id, t: isoZ(X.ult[w].t), ...passoDaFalha(j.jobs) };
+  const JB = {}, jobs = async (id) => (JB[id] = JB[id] || (await gh('/actions/runs/' + id + '/jobs?per_page=100')).jobs);
+  const so = {};
+  for (const w of Object.keys(X.wf)) {
+    const passos = CONFERENCIAS_FORA[w];
+    if (!passos) continue;                                              // so os workflows de conferencia de dado real
+    for (const [i, x] of X.wf[w].entries()) if (x[2] === 1) so[X.ids[w][i].id] = soConferencia(await jobs(X.ids[w][i].id), passos);
   }
+  reclassifica(X, so);
+  const falhas = {}, auditorias = {};
+  for (const [L, D] of [[X.ult, falhas], [X.aud, auditorias]]) for (const w of Object.keys(L).sort()) D[w] = { id: L[w].id, t: isoZ(L[w].t), ...passoDaFalha(await jobs(L[w].id)) };
   const A = await leAvisos(agoraMs);
-  const out = { versao: 1, gerado: isoZ(agoraMs), agenda, vigia, exec: { h0: isoZ(h0), wf: X.wf }, falhas, d0: A.d0, avisos: A.avisos, emails_dia: A.emails_dia };
+  const out = { versao: 1, gerado: isoZ(agoraMs), agenda, vigia, exec: { h0: isoZ(h0), wf: X.wf }, falhas, auditorias, d0: A.d0, avisos: A.avisos, emails_dia: A.emails_dia };
   const erros = confere(out, agoraMs);
   if (erros.length) { console.error('servicos_saude: NAO gravado — ' + erros.length + ' achado(s):\n  ' + erros.slice(0, 20).join('\n  ')); process.exit(1); }
   const n = Object.values(X.wf).reduce((a, L) => a + L.length, 0), f = Object.values(X.wf).reduce((a, L) => a + L.filter((x) => x[2] === 1).length, 0);
   console.log('execucoes ' + n + ' · falhas ' + f + ' em ' + Object.keys(falhas).length + ' workflows · avisos ' + out.avisos.length + ' (' + out.avisos.filter((a) => !a.fim).length
     + ' abertos) · e-mails por dia ' + out.emails_dia.join(','));
   for (const w in falhas) console.log('  ' + w + ' para em: ' + falhas[w].passo);
+  for (const w in auditorias) console.log('  ' + w + ' auditoria com achados (' + X.wf[w].filter((x) => x[2] === 4).length + ' execucao(oes)) em: ' + auditorias[w].passo);
   const json = JSON.stringify(out);
   if (process.env.LOCAL_OUT) { fs.writeFileSync(process.env.LOCAL_OUT, json); console.log('local: ' + json.length + ' bytes'); return; }
   const gz = zlib.gzipSync(Buffer.from(json, 'utf8'));
@@ -229,5 +253,5 @@ async function main() {
     .upload(gz, gz.length, { blobHTTPHeaders: { blobContentType: 'application/json', blobContentEncoding: 'gzip', blobCacheControl: 'no-store' } });
   console.log('servicos_saude OK · ' + json.length + ' bytes · ' + gz.length + ' gzip');
 }
-module.exports = { inicioJanela, execucoes, passoDaFalha, emailsDe, resumoDe, inicioDia, confere };
+module.exports = { inicioJanela, execucoes, reclassifica, passoDaFalha, emailsDe, resumoDe, inicioDia, confere };
 if (require.main === module) main().catch((e) => { console.error('ERRO ' + e.message); process.exit(1); });
