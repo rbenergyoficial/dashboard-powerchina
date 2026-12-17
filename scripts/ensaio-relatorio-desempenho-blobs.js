@@ -18,6 +18,12 @@ const cont = (m) => ({ subiu: null, getBlobClient: (k) => ({ downloadToBuffer: a
   fs.writeFileSync(p, JSON.stringify(D)); await quieto(() => T.sobe(dir, c));
   ok('publica em gzip, com o nome e o tipo certos', c.subiu.k === 'relatorio_desempenho.json' && c.subiu.o.blobHTTPHeaders.blobContentEncoding === 'gzip' && JSON.parse(zlib.gunzipSync(c.subiu.b)).ids[0] === 'a' && c.subiu.t === c.subiu.b.length);
   fs.writeFileSync(p, JSON.stringify({ per: {}, ids: [] })); const v = cont({}); ok('produto vazio nao sobe', await quieto(() => falha(() => T.sobe(dir, v))) && !v.subiu);
+  const q = path.join(dir, T.SAIDA_PR), J = { esquema: 1, dias: ['2026-01-01', '2026-12-16'], e: { Complexo: { inj: [null, 5] } } }, cp = cont({});
+  fs.writeFileSync(q, JSON.stringify(J)); await quieto(() => T.sobePR(dir, cp));
+  ok('a secao PR sobe no nome dela, em gzip, sem tocar no relatorio', cp.subiu.k === 'relatorio_desempenho_pr.json' && cp.subiu.o.blobHTTPHeaders.blobContentEncoding === 'gzip' && JSON.parse(zlib.gunzipSync(cp.subiu.b)).dias[1] === '2026-12-16');
+  for (const [nome, x] of [['sem dia nenhum', { ...J, e: { Complexo: { inj: [null, null] } } }], ['de outro esquema', { ...J, esquema: 2 }], ['vazia', {}]]) {
+    fs.writeFileSync(q, JSON.stringify(x)); const w = cont({}); ok('secao PR ' + nome + ' nao sobe', await quieto(() => falha(() => T.sobePR(dir, w))) && !w.subiu); }
+  const spr = {}; T.ENTRADAS_PR.slice(1).forEach((k) => { spr[k] = Buffer.from('{}'); }); ok('sem uma das seis entradas a secao PR para', T.ENTRADAS_PR.length === 6 && await quieto(() => falha(() => T.baixa(dir, cont(spr), T.ENTRADAS_PR))));
   const env = { ...process.env, DADOS_SAS: 'sig=SEGREDO' }; delete env.AZURE_CLIENT_ID; delete env.AZURE_TENANT_ID;
   fs.writeFileSync(p, JSON.stringify(D)); const r = spawnSync(process.execPath, [path.join(__dirname, 'relatorio-desempenho-blobs.js'), 'sobe', dir], { env, encoding: 'utf8' });
   ok('com o SAS de leitura a subida recusa e o segredo nao aparece', r.status === 1 && /so se baixa/.test(r.stderr) && !/SEGREDO/.test(r.stdout + r.stderr));

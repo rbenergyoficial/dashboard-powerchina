@@ -51,3 +51,18 @@ jobs:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
         run: node scripts/relatorio-desempenho-blobs.js sobe "$RUNNER_TEMP/rd"
+      # A secao PR: arquivo a parte, so depois de o relatorio estar no ar. Falhou aqui, o relatorio ja foi publicado e vale o arquivo anterior da secao.
+      - name: Ensaio · secao PR (regra, sem rede)
+        run: python3 scripts/relatorio-desempenho/ensaio_pr_secao.py
+      - name: Entradas da secao PR
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/relatorio-desempenho-blobs.js baixa "$RUNNER_TEMP/rdpr" pr
+      - name: Gerar relatorio_desempenho_pr.json
+        run: python3 scripts/relatorio-desempenho/pr_secao.py "$RUNNER_TEMP/rdpr"
+      - name: Publicar a secao PR
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/relatorio-desempenho-blobs.js sobe "$RUNNER_TEMP/rdpr" pr
