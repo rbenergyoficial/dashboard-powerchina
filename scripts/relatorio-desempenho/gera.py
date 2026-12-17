@@ -10,6 +10,9 @@ possivel = a referencia publicada, somada pelos mesmos dias. Qualquer fechamento
 import sys, os, io, json, calendar, collections, datetime as dt
 
 
+AVISOS = []      # o que o dia a dia deixou de fora nesta rodada
+
+
 class Falha(Exception):
     pass
 
@@ -233,7 +236,11 @@ def gera(le, agora=None):
     vivo['fontes'] = dict(energia=ATE, ons=AO, pr=ul(x['dia'] for x in prc['dias'] if x.get('pr_pct') is not None) if DV else None,
                           disp=ul(x['dia'] for x in sg if x.get('CX_disp_sol_pct') is not None) if DV else None)
     for m in HV: vivo['fontes'].update({k: v for k, v in HV[m]['ate'].items() if k != 'ons'})
-    return dict(ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), hist=H, hper=HP, vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
+    # ------------------------------------------------ o dia a dia da barra de dias: complemento da tela, nunca derruba o relatorio do mes
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import dia_a_dia
+    try: dx, AVISOS[:] = dia_a_dia.monta(le, P, MESES, DIA, H, CAP, G, AO, B['p_cc_mwp'])
+    except Exception as e: dx = None; AVISOS[:] = ['bloco inteiro de fora: %s %s' % (type(e).__name__, e)]
+    return dict(dx=dx, ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), hist=H, hper=HP, vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
 
 
 def leitor(pasta):
@@ -248,4 +255,5 @@ if __name__ == '__main__':
         print('::error::relatorio de desempenho: %s (nada gravado; vale o produto anterior)' % e); sys.exit(1)
     io.open(os.path.join(pasta, 'relatorio_desempenho.json'), 'w', encoding='utf-8', newline='\n').write(txt)
     v = D['vivo']; print('ok relatorio_desempenho.json · %d bytes · %d fechamentos · cobre ate %s · operador ate %s · medicao ate %s' % (len(txt), n, v['ate'], v['ons_ate'], v['med_ate']))
+    for a in AVISOS: print('::warning::dia a dia do relatorio de desempenho: ' + a)
     if v['atraso'] > 4: print('::warning::a apuracao do operador esta mais de 4 dias atras da medicao: o mes em curso para no ultimo dia completo')

@@ -59,6 +59,7 @@ def fecha_base(g, W):      # grava na base o que a emissao mostrava
     D, _ = g['gera'](lambda n: copy.deepcopy(W[n])); ps = {i: p['v'] for i, p in D['per'].items() if not p['aberto']}; W['relatorio_desempenho_base.json']['confere'] = copy.deepcopy(ps); return W
 
 
+SO = None      # nos plantios, cada lado roda so os seus casos: True = dia a dia, False = o mes; None = todos
 AG = lambda h: dt.datetime.fromisoformat(h + 'T16:00:00')
 
 
@@ -66,6 +67,7 @@ def casos(g):
     """lista de (nome, passou); qualquer excecao conta como reprovado"""
     R = []
     def caso(nome, f):
+        if SO is not None and nome.startswith('dia a dia') != SO: return
         try: R.append((nome, bool(f())))
         except Exception as e: R.append((nome + ' [%s: %s]' % (type(e).__name__, str(e)[:90]), False))
     roda = lambda W, h: g['gera'](lambda n: copy.deepcopy(W[n]), AG(h))[0]
@@ -157,7 +159,32 @@ def casos(g):
     caso('recusa base de outro esquema', lambda: recusa(muda(lambda W: W['relatorio_desempenho_base.json'].update(esquema=2)), '2026-12-07', 'esquema'))
     def buraco(W): [x.update(liq_mwh=None) for x in W['executivo.json']['serie_dia_ufv'] if x['dia'] == '2026-12-03']
     caso('buraco na medicao para o mes no dia anterior', lambda: roda(muda(buraco), '2026-12-07')['vivo']['ate'] == '2026-12-02')
+    # ---- dia a dia (dx) da barra de dias: cada dia tem de reproduzir o mes; o que nao reproduz fica fora, com aviso, e o mes sai igual
+    def tudo(W): restr(W); perd(W)
+    dxm = lambda W, m='2026-12': (lambda D: ((D['dx'] or {}).get(m), list(g['AVISOS']), D))(roda(W, '2026-12-07')); avisa = lambda av, x: any(x in a for a in av)
+    caso('dia a dia: PR e disponibilidade por entidade, um valor por dia', lambda: (lambda x: all(x[0][e]['pr'] == [50.0] * 6 and x[0][e]['disp'] == [99.5] * 6 for e in ENT))(dxm(mu(tudo))))
+    caso('dia a dia: PR corrigido vazio no dia que o operador nao publicou', lambda: dxm(mu(tudo))[0]['M4']['prc'] == [60.0] * 5 + [None])
+    caso('dia a dia: perdas em diferencas, por usina e Complexo', lambda: (lambda x: x['pe']['M1'] == [[100.0, 2.0, 2.0, 1.0, 1.0]] * 6 and x['pe']['Complexo'][0] == [900.0, 18.0, 18.0, 9.0, 9.0])(dxm(mu(tudo))[0]))
+    def semM6(W): W['perdas_diario.json']['serie'][1].update(M6_n_cc=9)
+    caso('dia a dia: medicao incompleta da usina deixa so o dia dela vazio', lambda: (lambda x: x['pe']['M6'][1] is None and x['pe']['M6'][0] is not None and x['pe']['M5'][1] is not None)(dxm(mu(lambda W: (tudo(W), semM6(W))))[0]))
+    caso('dia a dia: motivo com horas e energia, perfil na hora certa, zero so no dia sem restricao', lambda: (lambda x: x['mo'] == {'freq': [0, 0, [2.0, 80.0], 0, 0, 0]} and x['pf'][2][5:7] == [40.0, 40.0] and sum(x['pf'][2]) == 80.0 and x['pf'][0] == 0 and x['pf'][5] is None)(dxm(mu(tudo))[0]))
+    caso('dia a dia: transformador com carga, hora e temperatura', lambda: (lambda x: x['tr']['04T1'][2] == [50.5, 101.0, '13:20', 40.0, 45.0] and x['tr']['04T1'][1][4] == 46.0 and len(x['tr']['04T1']) == 6)(dxm(mu(tudo))[0]))
+    def frio(W): W['trafo_diario.json']['serie'][-1].update({'04T1_t_oleo_max': 5.0})
+    caso('dia a dia: temperatura implausivel vira vazio, a carga fica', lambda: (lambda x: x['tr']['04T1'][-1][0] == 50.0 and x['tr']['04T1'][-1][3] is None and x['tr']['04T1'][-1][4] is None)(dxm(mu(lambda W: (tudo(W), frio(W))))[0]))
+    caso('dia a dia: o dia de hoje nao entra', lambda: (lambda x: all(len(v) == 6 for e in ENT for v in x[e].values()) and len(x['pf']) == 6)(dxm(mu(tudo))[0]))
+    def comNov(W): W['relatorio_desempenho_base.json']['dia']['2026-11'] = dict(g={e: [300.0 * len(MEMB[e])] * 30 for e in ENT}, i={e: [None] * 30 for e in ENT})      # o mes emitido tem PR 60; os dias da fonte, 50
+    caso('dia a dia: PR que nao reproduz o mes emitido fica fora, com aviso', lambda: (lambda x: 'pr' not in (x[0] or {}).get('M1', {}) and avisa(x[1], '2026-11 pr M1'))(dxm(mu(lambda W: (tudo(W), comNov(W))), '2026-11')))
+    caso('dia a dia com defeito proprio nao derruba o relatorio do mes', lambda: quebrado(roda, mu(tudo), g, c))
     return R
+
+
+def quebrado(roda, W, g, c):      # o modulo do dia a dia falha: o resto do produto sai igual, dx nulo e aviso
+    import dia_a_dia; certo = dia_a_dia.monta; antes = roda(W, '2026-12-07')
+    def cai(*a): raise KeyError('campo')
+    dia_a_dia.monta = cai
+    try: D = roda(W, '2026-12-07')
+    finally: dia_a_dia.monta = certo
+    return antes['dx'] and D['dx'] is None and any('bloco inteiro' in a for a in g['AVISOS']) and {k: v for k, v in D.items() if k != 'dx'} == {k: v for k, v in antes.items() if k != 'dx'}
 
 
 # gerador quebrado de proposito: o ensaio tem de reprovar cada um
@@ -180,12 +207,25 @@ PLANTIOS_VM = [('ONS aceita dia pela metade', "if any(len(ON[d]) != 48 for d in 
                ('transformador sem a hora', "hora=hora[0] if hora else None", "hora=None"), ('demanda aceita dia faltando', "if len(lp) != len(dias): raise", "if False: raise")]
 
 
+# plantios no dia a dia (dia_a_dia.py)
+DD = os.path.join(AQUI, 'dia_a_dia.py'); FDD = open(DD, encoding='utf-8').read()
+PLANTIOS_DD = [('aceita dia que nao reproduz o mes', "abs(a - b) <= tol: return True", "True: return True"), ('PR corrigido sem o operador', "if q == 'pr' or (ao and k <= ao) or m not in P or not P[m].get('aberto') else None", ""),
+               ('perda sobre o contador', "r(x[1] - x[3]), r(x[2] - x[3])", "r(x[1] - x[2]), r(x[2] - x[3])"), ('dia incompleto entra', "if completo(k, e) else None for k in ks] for e in ['Complexo'] + U}", "if k in PE else None for k in ks] for e in ['Complexo'] + U}"),
+               ('dia do operador vazio vira zero', "pf.append(None); continue", "pf.append(0); continue"), ('perfil pela hora errada', "hh[int(x['ts'][11:13])] += v", "hh[int(x['ts'][14:16]) % 24] += v"),
+               ('temperatura sem piso', "piso <= a <= b", "a <= b"), ('horas em meias horas', "c[i][0] += .5", "c[i][0] += 1"), ('transformador sem a hora', "HR.get((t, k))", "None")]
+
+
+def com_dd(fonte):
+    import types; m = types.ModuleType('dia_a_dia'); m.__file__ = DD; exec(compile(fonte, 'dia_a_dia.py', 'exec'), m.__dict__); sys.modules['dia_a_dia'] = m
+
+
 def com_vm(fonte_vm):
     import types; m = types.ModuleType('vivo_mes'); m.__file__ = VM; exec(compile(fonte_vm, 'vivo_mes.py', 'exec'), m.__dict__); sys.modules['vivo_mes'] = m
 
 if __name__ == '__main__':
-    com_vm(FVM); R = casos(carrega(FONTE)); ruim = [n for n, ok in R if not ok]
+    com_vm(FVM); com_dd(FDD); R = casos(carrega(FONTE)); ruim = [n for n, ok in R if not ok]
     for n, ok in R: print('  [%s] %s' % ('ok' if ok else 'X', n))
+    SO = False
     for nome, de, para in PLANTIOS:
         if FONTE.count(de) != 1: ruim.append('plantio sem alvo: ' + nome); print('  [X] plantio sem alvo: ' + nome); continue
         try: q = [n for n, ok in casos(carrega(FONTE.replace(de, para))) if not ok]
@@ -199,4 +239,11 @@ if __name__ == '__main__':
         except Exception as e: q = ['%s' % type(e).__name__]
         com_vm(FVM); print('  [%s] plantio no historico "%s": %s' % ('ok' if q else 'X', nome, 'reprovado em %d caso(s), ex.: %s' % (len(q), q[0][:70]) if q else 'PASSOU'))
         if not q: ruim.append('plantio passou: ' + nome)
-    print('ensaio relatorio de desempenho: %d casos, %d plantios, %d falha(s)' % (len(R), len(PLANTIOS) + len(PLANTIOS_VM), len(ruim))); sys.exit(1 if ruim else 0)
+    for nome, de, para in PLANTIOS_DD:
+        if FDD.count(de) != 1: ruim.append('plantio sem alvo: ' + nome); print('  [X] plantio sem alvo: ' + nome); continue
+        com_dd(FDD.replace(de, para)); SO = True
+        try: q = [n for n, ok in casos(carrega(FONTE)) if not ok]
+        except Exception as e: q = ['%s' % type(e).__name__]
+        SO = None; com_dd(FDD); print('  [%s] plantio no dia a dia "%s": %s' % ('ok' if q else 'X', nome, 'reprovado em %d caso(s), ex.: %s' % (len(q), q[0][:70]) if q else 'PASSOU'))
+        if not q: ruim.append('plantio passou: ' + nome)
+    print('ensaio relatorio de desempenho: %d casos, %d plantios, %d falha(s)' % (len(R), len(PLANTIOS) + len(PLANTIOS_VM) + len(PLANTIOS_DD), len(ruim))); sys.exit(1 if ruim else 0)
