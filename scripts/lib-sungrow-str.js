@@ -28,6 +28,7 @@
  */
 const STR = require('./lib-strings.js');
 const STRL = STR;
+const SD = require('./lib-sungrow-dia.js');   // sungrow-alarme-dia (18/12/2026): o sg_str_alarme e o sg_mppt de cada dia
 const { PLACA } = require('./lib-placa.js');
 const MOD_POR_STRING = 29;   // a placa do parque: strings de 29 modulos
 
@@ -131,7 +132,7 @@ function entradasPublicadas(g5s, R) {
      (classe `somada`, sg-str-somada 18/11/2026) e as strings com corrente por usina contra a placa.
    Devolve { disp: Map(u/ts/inv|d -> dispersao do dia no pico) } para a saude por inversor-dia.
    🔴 A TROCA VALE PARA TODA LINHA (a mesma regra do sg_mppt_<k>): a linha so fica se o numero de serie ocupa a posicao no dia */
-async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, escreve, pesos, agora, dias5, diasStr }) {
+async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, escreve, pesos, agora, dias5, diasStr, mpptDia }) {
   const DIAS_5MIN = dias5, DIAS_STR = diasStr;
   const novoD = {}, novoG = {};
   const poe = (o, k, l) => (o[k] || (o[k] = [])).push(l);
@@ -231,6 +232,15 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
       real: 'entrada com ao menos ' + STRL.DIAS_REAL + ' dias validos a ' + Math.round(STRL.RAZAO_REAL * 100) + ' % ou mais da mediana no pico (historico acumulado)',
       pico: 'o instante de maior potencia CA do inversor no dia, no registro de 5 min' },
     resumo, serie: ALARMES });
+  /* 3b · sungrow-alarme-dia (18/12/2026): o mesmo retrato para cada dia (lib-sungrow-dia), com o do MPPT que o gerador calculou (mpptDia).
+     O último dia tem de ser o retrato acima: se não for, o log diz (a tela usa o retrato no último dia; o ensaio prova a igualdade) */
+  if (mpptDia !== undefined) {
+    const strDia = SD.alarmesPorDia({ sDia, ENT, REAIS, piso: PISO_A, nEnt: N_ENT, placaDe: (u) => resumo.find((x) => x.ufv === u).placa, usinas: resumo.map((x) => x.ufv) });
+    const igual = JSON.stringify(strDia.get(ate)) === JSON.stringify({ ate, resumo, serie: ALARMES });
+    const dias = await SD.grava({ strDia, mpptDia, escreve, leAnterior, pesos, agora });
+    console.log('  situação por dia (hist/sg_alarme_dia_*): ' + strDia.size + ' dia(s), ' + dias.length + ' gravado(s)' + (dias.length ? ' de ' + dias[0] + ' a ' + dias[dias.length - 1] : '')
+      + (igual ? ' · o último dia é o retrato' : ' · ⚠️ o último dia (' + ate + ') NÃO é o retrato do sg_str_alarme'));
+  }
   /* 4 · os de 5 MIN: so os ultimos DIAS_5MIN dias. Strings: so as entradas reais ou com corrente no dia (a vazia nao pesa) */
   let nG = 0;
   const LIMA = new Map();   // sg-lim-dia: dia -> { ets: Set, g: Map(minuto -> gerando), l: Map(minuto -> limitados) }

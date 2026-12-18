@@ -55,6 +55,7 @@ const { entradas } = require('./lib-zip.js');
 const S = require('./lib-sungrow.js');
 const D = require('./lib-sungrow-disp.js');
 const SS = require('./lib-sungrow-str.js');
+const SD = require('./lib-sungrow-dia.js');   // sungrow-alarme-dia (18/12/2026): o sg_mppt de cada dia
 const { casaCru } = require('./lib-inversor-cru.js');
 
 const RAW = process.env.RAW || 'sungrow-raw';
@@ -661,7 +662,12 @@ async function* adiante(lista, n) {
     modulos_por_string: MOD_STRING, unidade: 'r mediana diaria da razao da tensao do MPPT contra os irmaos, na janela; i idem para a corrente;'
       + ' mod = (1 - r) x modulos por string (positivo: tensao abaixo dos irmaos); dias com a razao', serie: rank });
   console.log('  MPPT: ' + mEscritos + ' eletrocentro(s) gravado(s), ' + mLinhas + ' linhas · ranking ' + rank.length + ' MPPT de ' + mDe + ' a ' + mUlt);
-  const STRB = await SS.produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, escreve, pesos, agora, dias5: DIAS_5MIN, diasStr: DIAS_STR_DIA });
+  /* sungrow-alarme-dia (18/12/2026): o mesmo ranking para cada dia, na janela dos DIAS_MPPT dias que terminam nele (a lib-sungrow-str grava
+     junto com as strings do dia). O último dia tem de dar o ranking acima nas contagens que a tela usa */
+  const mpptDia = SD.mpptPorDia({ mSeries, nMppt: S.MPPT.n, modString: MOD_STRING, diasMin: MPPT_DIAS_MIN, janela: DIAS_MPPT });
+  { const u = mpptDia.dias.get(mUlt), c = (L) => L.filter((x) => x.mod >= 1).length + '/' + L.filter((x) => x.mod <= -1 && x.i < 0.7).length;
+    console.log('  MPPT por dia: ' + mpptDia.dias.size + ' dia(s) · ' + (u && c(u.serie) === c(rank) ? 'o último dia é o ranking (' + c(rank) + ')' : '⚠️ o último dia NÃO é o ranking')); }
+  const STRB = await SS.produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, escreve, pesos, agora, mpptDia, dias5: DIAS_5MIN, diasStr: DIAS_STR_DIA });
   { const A = await SS.arquivo({ G: GSTR, ident, vale, reaisDe: STRB.reaisDe, leAnterior, escreve, pesos, agora, conc: 8 });
     console.log('  arquivo mensal das strings: ' + GSTR.idx.size + ' inversor-dias lidos · ' + A.grupos + ' inversor-meses · ' + A.gravados + ' gravados ('
       + A.linhas + ' linhas) · meses ' + (A.meses.length ? A.meses[0] + ' a ' + A.meses[A.meses.length - 1] : 'nenhum'));
