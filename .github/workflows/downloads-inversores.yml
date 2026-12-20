@@ -64,7 +64,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fonts-crosextra-carlito fonts-noto-cjk >/dev/null
           fc-cache -f >/dev/null
-          python3 -m pip install --quiet openpyxl==3.1.5 pymupdf==1.28.2
+          python3 -m pip install --quiet openpyxl==3.1.5 pymupdf==1.28.2 pillow==12.2.0 lxml==6.1.2
 
       - name: Gera XLSX, PDF e HTML (PT, EN e 中文)
         if: ${{ steps.confere.outputs.mudou == 'true' }}
