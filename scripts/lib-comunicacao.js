@@ -8,8 +8,11 @@
  *            hist: { 'AAAA-MM': j } (todos os meses, só para a contagem mensal; opcional), inv (o cadastro: eletrocentros e rastreadores) }
  * Saída: o comunicacao.json, esquema 2 (dias, grupos, janelas, inv, oc, eq, min, fim, nos, abertos, mais, eqd, hora, mes).
  * Janela de 30 dias: o detalhe dos TCU só existe desde 01/11/2026, e sem ele não se sabe quem terminou cada dia sem comunicar.
+ * comunicacao-periodos (20/12/2026): `faixa: {de, ate}` monta a mesma conta para um período qualquer (um mês, um ano, os últimos 90 dias),
+ * com os meses que o cobrem (cada um com o detalhe dos TCU); `janelas` diz para quais janelas finais saem `hora` e `mais` (padrão: o período
+ * inteiro); `ultimoMes` é o mês mais novo publicado (o TCU sem retorno só fica aberto até agora se o mês dele for esse). Sem `faixa`, nada muda.
  */
-const ND = 30, JAN = [7, 15, 30], BRT = -3 * 3600e3, DIA = 86400e3;
+const ND0 = 30, JAN0 = [7, 15, 30], BRT = -3 * 3600e3, DIA = 86400e3;
 const GRUPOS = ['tcu', 'ncu', 'anem', 'logger', 'emu', 'ws', 'ppc', 'gw', 'bd', 'se'];
 const USINAS = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'];
 const TODAS = [...USINAS, 'SE', 'Complexo'];
@@ -39,11 +42,13 @@ const usinaDe = (eq, t) => { const u = (eq[t] && eq[t].u) || t.split('/')[0]; re
 /* o nó da malha: o eletrocentro quando a tag o traz; a SE para a rede de proteção; senão a usina ou o Complexo */
 function noDe(tag, u, g) { const m = /^(M\d)\/TS(\d+)/.exec(tag); if (g === 'se') return 'SE'; if (m) return m[1] + '/TS' + m[2]; return USINAS.includes(u) ? u : u === 'SE' ? 'SE' : 'Complexo'; }
 
-function monta({ meses, hist, inv }) {
-  const MM = Object.keys(meses).sort().slice(-2);
+function monta({ meses, hist, inv, faixa, janelas, ultimoMes }) {
+  const MM = faixa ? Object.keys(meses).sort() : Object.keys(meses).sort().slice(-2);
   if (!MM.length) throw new Error('nenhum mês de alarmes');
   for (const m of MM) { if (!meses[m].j || !meses[m].j.ev) throw new Error('mês ' + m + ' sem eventos'); if (!meses[m].det || !meses[m].det.tcu_com) throw new Error('mês ' + m + ' sem o detalhe dos TCU'); }
-  const ult = meses[MM[MM.length - 1]].j, ATE = ult.janela.ate;
+  const ult = meses[MM[MM.length - 1]].j, ATE = faixa ? faixa.ate : ult.janela.ate, ULT = ultimoMes || MM[MM.length - 1];
+  const ND = faixa ? Math.round((Date.parse(faixa.ate + 'T12:00:00Z') - Date.parse(faixa.de + 'T12:00:00Z')) / DIA) + 1 : ND0, JAN = janelas || (faixa ? [ND] : JAN0);
+  if (!(ND >= 1)) throw new Error('faixa inválida: ' + JSON.stringify(faixa));
   const fimMs = Date.parse(ATE + 'T24:00:00-03:00'), iniMs = fimMs - ND * DIA;
   const DIAS = Array.from({ length: ND }, (_, i) => new Date(iniMs + i * DIA + BRT).toISOString().slice(0, 10));
   const z = () => Array(ND).fill(0), sets = () => DIAS.map(() => new Set());
@@ -81,8 +86,8 @@ function monta({ meses, hist, inv }) {
   }
   /* TCU: de quando a quando, pelo detalhe (estado no fim de cada dia, hora em que cai, quem segue sem comunicar) */
   const tcuAbertos = [];
-  MM.forEach((mm, im) => {
-    const det = meses[mm].det, t0 = ms(det.janela.de + 'T00:00:00'), fimMes = Date.parse(det.janela.ate + 'T24:00:00-03:00'), ultimo = im === MM.length - 1;
+  MM.forEach((mm) => {
+    const det = meses[mm].det, t0 = ms(det.janela.de + 'T00:00:00'), fimMes = Date.parse(det.janela.ate + 'T24:00:00-03:00'), ultimo = mm === ULT;
     for (const [tag, L] of Object.entries(det.tcu_com)) {
       const u = tag.split('/')[0]; if (!USINAS.includes(u)) continue; const k0 = noDe(tag, u, 'tcu');
       L.forEach((x, ix) => {
@@ -114,11 +119,14 @@ function monta({ meses, hist, inv }) {
     const cota = {}, fica = T0.filter((x, i) => { const c = x.t.split('/')[0] + '|' + x.g; cota[c] = (cota[c] || 0) + 1; return i < 60 || cota[c] <= 8; });
     mais[w] = fica; for (const x of fica) eqd[x.g + '|' + x.t + '|' + x.m] = porEq.get(x.g + '|' + x.t + '|' + x.m);
   }
+  /* comunicacao-periodos: os dias do período sem arquivo do supervisório (a página avisa; zero ali não é "sem falha") */
+  const comArq = new Set(); MM.forEach((mm) => (meses[mm].j.dias || []).forEach((d) => comArq.add(d)));
+  const extra = faixa ? { faltam: DIAS.filter((d) => !comArq.has(d)) } : {};
   return {
     esquema: 2, fonte: 'alarmes do supervisório', gerado, ate: ATE, dias: DIAS, grupos: GRUPOS, janelas: JAN, inv,
     oc, eq: tam(eqs), min: Object.fromEntries(Object.entries(minu).map(([u, o]) => [u, Object.fromEntries(Object.entries(o).map(([g, v]) => [g, v.map((x) => Math.round(x))]))])), fim: tam(fim),
     nos: Object.fromEntries(Object.entries(nos).map(([k, o]) => [k, { oc: o.oc, fim: Object.fromEntries(Object.entries(o.fim).map(([g, v]) => [g, v.map((s) => s.size)])) }])),
-    abertos: [...tcuAbertos, ...abertos].sort((a, b) => (a.i < b.i ? 1 : -1)), mais, eqd, hora, mes,
+    abertos: [...tcuAbertos, ...abertos].sort((a, b) => (a.i < b.i ? 1 : -1)), mais, eqd, hora, mes, ...extra,
   };
 }
 
@@ -128,4 +136,4 @@ function mesDoNome(n) {
   return m ? { mes: m[2] + '-' + m[3], det: !!m[1] } : null;
 }
 
-module.exports = { monta, grupo, mesDoNome, GRUPOS, USINAS, ND, JAN };
+module.exports = { monta, grupo, mesDoNome, GRUPOS, USINAS, ND: ND0, JAN: JAN0 };
