@@ -76,6 +76,7 @@ const MIGRADOS = {
   'apagar-blob.yml': { 'apagar-blob.js': null },         // etapa 4: o papel no `dados` ja inclui apagar
   'boletim.yml': { 'boletim-blobs.js': null },          // boletim-desempenho (07/11/2026): baixa e sobe o Boletim de Desempenho
   'manutencao.yml': { 'manutencao-blobs.js': null },    // cronograma-wecom (28/11/2026): ja nasce sem a chave, grava pelo OIDC
+  'downloads-inversores.yml': { 'downloads-inversores-blobs.js': null },   // downloads-inversores-nuvem (19/12/2026): ja nasce sem a chave; o OIDC so nos dois passos que leem e gravam
 };
 /* os workflows que só LEEM o `dados` (nenhum script deles grava): a SAS de leitura no lugar da chave, e nenhum OIDC */
 const SO_LEITURA = ['ensaio-comparativo.yml', 'ensaio-must.yml'];

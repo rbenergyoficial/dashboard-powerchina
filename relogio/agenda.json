@@ -17,6 +17,9 @@
  "custos.yml": [
   "0 47 * * * *"
  ],
+ "downloads-inversores.yml": [
+  "0 */5 * * * *"
+ ],
  "eneat-intradia-way2.yml": [
   "0 7 */6 * * *"
  ],

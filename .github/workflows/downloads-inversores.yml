@@ -1,0 +1,90 @@
+name: Downloads · inversores e fusíveis (na hora do lançamento)
+# Lote downloads-inversores-nuvem (19/12/2026; opção A aprovada pelo humano, "Relógio", na cadência de 5 min: "5 min, relógio intacto").
+# 5 min é a menor cadência que o relógio aceita (a margem do registro morto dele é de 5 min; ver relogio/ensaio-guarda.js, item 7).
+#
+# O Downloads "Inversores e fusíveis" do SIGO (XLSX, PDF e HTML em PT, EN e 中文, e o resumo downloads/inversores_fusiveis.json) era refeito
+# na rodada HORÁRIA do notebook. Em 19/12/2026 o notebook dormiu de 18/12 19:15 a 19/12 18:10 e os lançamentos das 10:19–17:10 só chegaram
+# ao Downloads às 19:04. Agora: o servidor do Gestão regrava o acervo/inversores.json no segundo do lançamento; o relógio dispara este
+# workflow a cada 5 min; o passo `confere` compara a chave das fontes (etags) com a do resumo publicado e sai em segundos se nada mudou.
+# Mudou: gera (o mesmo gerador da rodada do Acervo, com o Chrome do executor) e grava os arquivos e, por último, o resumo.
+#
+# Rajada de lançamentos: o `concurrency` deixa UMA execução rodando e no máximo UMA esperando (a mais nova substitui a que esperava); o relógio
+# ainda pula o disparo enquanto há execução viva. Quem roda por último lê o arquivo mais novo, então o Downloads sempre termina no último lançamento.
+on:
+  schedule:
+    - cron: '*/5 * * * *'   # a cada 5 min, o dia todo (o relógio dispara; a conferência barata decide se gera)
+  workflow_dispatch:
+    inputs:
+      forca:
+        description: 'Refazer mesmo sem mudança nas fontes (1 = sim)'
+        default: '0'
+      aceita_encolhimento:
+        description: 'Liberar UMA queda conferida das substituições acima de 2 % (1 = sim)'
+        default: '0'
+concurrency:
+  group: downloads-inversores-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  gera:
+    runs-on: ubuntu-24.04
+    #    `permissions` explicito zera o resto: `contents: read` e o que o checkout precisa; `id-token: write` e o OIDC que grava no `dados`.
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: '20' }
+      - run: npm i @azure/storage-blob@12
+
+      - name: Ensaio · conferência e envio (sem rede)
+        timeout-minutes: 2
+        run: node scripts/downloads-inversores/ensaio.js
+
+      - name: Confere se as fontes mudaram desde a última geração
+        id: confere
+        timeout-minutes: 3
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          FORCA: ${{ inputs.forca }}
+        run: node scripts/downloads-inversores-blobs.js confere "$RUNNER_TEMP/dlinv/fontes"
+
+      - name: Fontes (Carlito, Noto CJK) e bibliotecas do gerador
+        if: ${{ steps.confere.outputs.mudou == 'true' }}
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-crosextra-carlito fonts-noto-cjk >/dev/null
+          fc-cache -f >/dev/null
+          python3 -m pip install --quiet openpyxl==3.1.5 pymupdf==1.28.2
+
+      - name: Gera XLSX, PDF e HTML (PT, EN e 中文)
+        if: ${{ steps.confere.outputs.mudou == 'true' }}
+        timeout-minutes: 8
+        env:
+          CHROME: google-chrome
+        run: |
+          F="$RUNNER_TEMP/dlinv/fontes"
+          FONTE_CHAVE="$(node -e 'console.log(require(process.argv[1]).chave)' "$F/fontes.json")"
+          export FONTE_CHAVE
+          if [ -f "$F/sg_ident.json" ]; then export SG_IDENT="$F/sg_ident.json"; fi
+          if [ -f "$F/inv_lotes.json" ]; then export INV_LOTES="$F/inv_lotes.json"; fi
+          python3 -X utf8 scripts/downloads-inversores/monta_planilha.py "$F/inversores.json" "$RUNNER_TEMP/dlinv/saida"
+          python3 -X utf8 scripts/downloads-inversores/confere_pdf.py "$RUNNER_TEMP/dlinv/saida"
+
+      - name: Envia ao contêiner (os arquivos que mudaram e, por último, o resumo)
+        if: ${{ steps.confere.outputs.mudou == 'true' }}
+        timeout-minutes: 3
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ACEITA_ENCOLHIMENTO: ${{ inputs.aceita_encolhimento }}
+        run: node scripts/downloads-inversores-blobs.js envia "$RUNNER_TEMP/dlinv/saida" "$RUNNER_TEMP/dlinv/fontes"

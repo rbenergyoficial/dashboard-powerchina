@@ -58,6 +58,7 @@ on:
       - '.github/workflows/malha-estado.yml'   # plano OIDC, etapa 4, os dois ultimos: a mesma fiacao
       - '.github/workflows/apagar-blob.yml'
       - '.github/workflows/boletim.yml'   # boletim-desempenho (07/11/2026): a fiacao sem a chave (ensaio-lib-conteiner, MIGRADOS)
+      - '.github/workflows/downloads-inversores.yml'   # downloads-inversores-nuvem (19/12/2026): a mesma fiacao
       - '.github/workflows/manutencao.yml'   # cronograma-wecom (28/11/2026): a fiacao sem a chave (ensaio-lib-conteiner, MIGRADOS)
       - 'scripts/manutencao/**'
   workflow_dispatch: {}
@@ -110,6 +111,11 @@ jobs:
       - name: Ensaio · a porta unica para o storage, com a chave ou o OIDC (lib-conteiner)
         if: always()
         run: node scripts/ensaio-lib-conteiner.js
+
+      # downloads-inversores-nuvem (19/12/2026): a conferencia das fontes e as guardas do envio do Downloads de inversores, sem rede.
+      - name: Ensaio · Downloads de inversores, conferencia e envio (sem rede)
+        if: always()
+        run: node scripts/downloads-inversores/ensaio.js
 
       # O SCADA do comparativo vira energia pelo trapezio entre amostras, e a meia hora so sai completa (10/10/2026).
       - name: Ensaio · o SCADA do comparativo pelo trapezio
