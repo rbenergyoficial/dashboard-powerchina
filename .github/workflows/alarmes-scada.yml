@@ -68,7 +68,7 @@ jobs:
           restore-keys: ensaio-alarmes-scada-
       # Quais meses o gerador refaz (janela, mes incompleto, cadeia) e o atraso do arquivo de ontem, com CSV forjados e plantios. Sem rede.
       - name: Ensaio · os meses que o gerador refaz e o atraso (sem rede)
-        run: node scripts/ensaio-gen-alarmes-scada.js && node scripts/ensaio-alarmes-base.js && node scripts/ensaio-alarmes-detalhe.js && node scripts/ensaio-alarmes-indice.js
+        run: node scripts/ensaio-gen-alarmes-scada.js && node scripts/ensaio-alarmes-base.js && node scripts/ensaio-alarmes-detalhe.js && node scripts/ensaio-alarmes-indice.js && node scripts/ensaio-comunicacao.js
       # A regra sobre dois dias reais fixos do cofre e dias forjados, com plantios. Dia fixo que sumiu do cofre reprova.
       - name: Ensaio · alarmes do supervisorio (dias reais e forjados, com plantios)
         env:
@@ -101,6 +101,15 @@ jobs:
           OUT: dados
           LOCAL_OUT_DIR: ${{ github.event.inputs.ensaio == '1' && '/tmp/alarmes' || '' }}
         run: node scripts/gen-alarmes-indice.js
+      # A pagina Comunicacao do SIGO (lote infra-comunicacao, 20/12/2026): o estado de comunicacao dos equipamentos, lido dos alarmes que o
+      # gerador acima acabou de publicar e do inventario comunicacao_inventario.json (no dados, privado). Depois do indice.
+      - name: Gerar comunicacao.json
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-banco
+          LOCAL_OUT: ${{ github.event.inputs.ensaio == '1' && '/tmp/alarmes/comunicacao.json' || '' }}
+        run: node scripts/gen-comunicacao.js
       # ⚠️ Falhar ao guardar a copia nao derruba o job: a proxima execucao so baixa mais. No backfill NAO guarda: a copia seria o
       #    historico inteiro (GB) numa entrada so, e tiraria do cache as copias dos outros workflows. A rodada normal tambem refaz meses
       #    antigos (mes incompleto e a cadeia) enquanto o historico chega: guarda so ate 400 MB (a janela toca no maximo 2 meses, ~4 MB
