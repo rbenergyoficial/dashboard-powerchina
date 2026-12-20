@@ -63,7 +63,9 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chart.text import RichText
 from openpyxl.drawing.image import Image as XLImage
 from openpyxl.drawing.line import LineProperties
-from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor, TwoCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.drawing.text import CharacterProperties, Font as DFont, Paragraph, ParagraphProperties
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.pagebreak import Break
@@ -280,7 +282,8 @@ SUF = {"pt": "", "en": "_EN", "zh": "_ZH"}
 ITEM_INI_SALDO = 166      # critério da origem: o saldo de fusíveis desconta o consumo a partir do item 166
 INVERSORES = 1155         # placa do parque
 FUS_POR_INV = 3           # LST-5402: 66 fusíveis / 22 seccionadoras; LST-5401: 33 / 11
-RESERVA_FUS = 40          # LST-5405 rev 10, item 12
+RESERVA_FUS = 40          # LST-5405 rev 10, item 12 (saiu dos cartões em 20/12/2026; fica na aba Estoque e na tabela do HTML)
+MARGEM_P = 48             # largura (caracteres) da coluna A do Painel: centraliza B..W numa janela de 1.920 px
 
 # cores: a paleta dos documentos gerenciais (apresentações Iqony/MBRF): página branca, marinho nos títulos, uma cor por série;
 # cor de estado só onde o título a explica (o estoque de fusíveis abaixo da reserva recomendada da LST-5405)
@@ -639,9 +642,12 @@ class Livro:
         """O cabeçalho do padrão: logo Intrepid, rótulo espaçado, título em marinho, fonte da informação e o filete."""
         img = XLImage(LOGO)
         img.width, img.height = 262, round(262 * LOGO_H / LOGO_W)
-        img.anchor = "%s1" % get_column_letter(c0)
+        # inversores-planilha-ajustes (humano, 20/12/2026: "alinhe a logo no alto"): a logo encostava na borda de cima da folha; agora
+        # desce 14 px e termina na linha de base de "Lançamentos até", logo acima do filete (linhas 1 e 2 = 24 + 22 pt = 61 px)
+        img.anchor = OneCellAnchor(_from=AnchorMarker(col=c0 - 1, colOff=0, row=0, rowOff=pixels_to_EMU(14)),
+                                   ext=XDRPositiveSize2D(pixels_to_EMU(img.width), pixels_to_EMU(img.height)))
         ws.add_image(img)
-        ws.row_dimensions[1].height, ws.row_dimensions[2].height = 22, 22
+        ws.row_dimensions[1].height, ws.row_dimensions[2].height = 24, 22
         r = ws.cell(2, col_fim, self.t("Lançamentos até {0}", data_txt(REF, self.lg)))
         r.font, r.alignment = fonte(9, TINTA2), Alignment(horizontal="right", vertical="bottom")
         for c in range(c0, col_fim + 1):
@@ -742,10 +748,10 @@ def ancora(ch, c0, r0, c1, r1):
 
 
 def indicadores(lg):
-    """Os 8 números do alto, em dois grupos; o único com cor é o estoque de fusíveis abaixo da reserva (limiar: LST-5405)."""
+    """Os 9 números do alto, em dois grupos, sem cor de estado. A reserva recomendada de fusíveis saiu de todo cartão (fica nas tabelas do estoque) (humano, 20/12/2026:
+    "remova a informação de fusiveis recomendado, pode tirar de todos os cards que falam sobre isso")."""
     t = lambda s, *a: T(s, lg, *a)
     saldo = T_REC - T_CONS
-    abaixo = saldo < RESERVA_FUS
     fmt = lambda v: fmt_n(v, lg)
     inv = [(t("Inversores no parque"), INVERSORES, t("Sungrow SG350HX"), None),
            (t("Substituições"), T_SUB, t("desde jan/25"), None),
@@ -755,9 +761,7 @@ def indicadores(lg):
     fus = [(t("Fusíveis instalados"), INVERSORES * FUS_POR_INV, t("3 por inversor (L1, L2, L3)"), None),
            (t("Fusíveis danificados"), T_FUS, t("todo o histórico"), None),
            (t("Fusíveis recebidos"), T_REC, t("entradas e ajustes desde 18/08/2026"), None),
-           (t("Fusíveis em estoque"), saldo, t("{0} abaixo da reserva recomendada", RESERVA_FUS - saldo) if abaixo
-            else t("dentro da reserva recomendada"), AMBAR if abaixo else None),
-           (t("Reserva recomendada"), RESERVA_FUS, t("Sungrow LST-5405, item 12"), None)]
+           (t("Fusíveis em estoque"), saldo, t("disponíveis em estoque"), None)]
     return [(t("Inversores"), inv), (t("Fusíveis"), fus)], fmt
 
 
@@ -774,10 +778,11 @@ def indicadores_curtos(lg):
     fus = [(t("Instalados"), INVERSORES * FUS_POR_INV, t("3 por inversor"), None),
            (t("Danificados"), T_FUS, t("todo o histórico"), None),
            (t("Recebidos"), T_REC, t("desde 18/08/2026"), None),
-           (t("Em estoque"), saldo, t("disponíveis"), None),
-           (t("Reserva"), RESERVA_FUS, t("recomendada (LST-5405)"), None)]
+           (t("Em estoque"), saldo, t("disponíveis"), None)]
     longos, _ = indicadores(lg)
     assert [v for _, g in longos for _, v, _, _ in g] == [v for g in (inv, fus) for _, v, _, _ in g], "a faixa curta tem de trazer os mesmos números"
+    # inversores-planilha-ajustes (humano, 20/12/2026): a reserva recomendada (LST-5405) não volta a cartão nenhum, em língua nenhuma
+    assert not any("LST-5405" in str(x) for g in [i for _, i in longos] + [inv, fus] for it in g for x in it), "a reserva recomendada voltou a um cartão"
     if GAR:   # inversores-relatorio-garantia: fora da conferência dos dez (a planilha o leva numa linha própria do Painel)
         inv.append((t("Garantia"), GAR["livres"], t("de {0} para troca", fmt_n(GAR["total"], lg)), None))
     return [(t("Inversores"), inv), (t("Fusíveis"), fus)]
@@ -896,7 +901,9 @@ def monta_xlsx(lg):
     # grade: A margem · B..K metade esquerda (10 col.) · L vão · M..V metade direita (10 col.) · W margem
     CW, NC = 8.3, 10                      # cada metade tem 10 colunas: 5 indicadores de 2 colunas
     ESQ0, ESQ1, DIR0, DIR1 = 2, 1 + NC, 3 + NC, 2 + 2 * NC
-    larguras(P, [2.2] + [CW] * NC + [2.4] + [CW] * NC + [2.2])
+    # inversores-planilha-ajustes (humano, 20/12/2026: "quero que esse painel fique centralizado nessa aba"): a margem A centraliza o painel
+    # (B..W, ~1.190 px) numa janela de 1.920 px a 100 %; na impressão a área é B..W, centralizada na folha
+    larguras(P, [MARGEM_P] + [CW] * NC + [2.4] + [CW] * NC + [2.2])
     L.topo(P, t("Falhas, substituições e estoque de inversores e fusíveis"), None, DIR1, c0=ESQ0)
 
     # --- indicadores: dois grupos de quatro números, separados por filete; sem caixa, sem cor de enfeite
@@ -905,7 +912,7 @@ def monta_xlsx(lg):
             Fx('=COUNTIFS(%s,">="&(DATE(%d,%d,%d)-30))' % (rng("Data da substituição"), REF.year, REF.month, REF.day), U30),
             Fx("=%sB%d" % (EQ, R6), N_NOVO_D), Fx("=%sB%d" % (EQ, R7), N_REP_D)],
            [Fx("=%sK%d" % (EQ, F_INST), INVERSORES * FUS_POR_INV), Fx("=%sK%d" % (EQ, F_DAN), T_FUS), Fx("=%sK%d" % (EQ, F_REC), T_REC),
-            Fx("=%sK%d" % (EQ, F_SAL), T_REC - T_CONS), Fx("=%sK%d" % (EQ, F_RES), RESERVA_FUS)]]
+            Fx("=%sK%d" % (EQ, F_SAL), T_REC - T_CONS)]]
     assert [[i[1] for i in g[1]] for g in grupos] == [[x if not isinstance(x, Fx) else x.v for x in l] for l in FXS]
     GI = H0 + 1
     for g, (nome_g, itens) in enumerate(grupos):
@@ -914,10 +921,14 @@ def monta_xlsx(lg):
         x.font = fonte(9, MARINHO, True)
         for cc in range(c0, c0 + NC):
             P.cell(GI, cc).border = Border(bottom=Side(style="thin", color=MARINHO))
+        # cada grupo reparte as suas 10 colunas: 5 cartões = 2 colunas cada; 4 cartões (Fusíveis, sem a reserva) = 3, 2, 3, 2
+        sobra = NC % len(itens)
+        larg = [NC // len(itens) + (1 if sobra and j in {round(i * len(itens) / sobra) for i in range(sobra)} else 0) for j in range(len(itens))]
+        assert sum(larg) == NC
         for k, (rot, v, ctx, cor) in enumerate(itens):
-            cc = c0 + 2 * k
+            cc = c0 + sum(larg[:k])
             for r in (GI + 1, GI + 2, GI + 3):
-                P.merge_cells(start_row=r, start_column=cc, end_row=r, end_column=cc + 1)
+                P.merge_cells(start_row=r, start_column=cc, end_row=r, end_column=cc + larg[k] - 1)
                 if k:
                     P.cell(r, cc).border = Border(left=Side(style="thin", color=BORDA_C))
                 P.cell(r, cc).alignment = Alignment(horizontal="left", vertical="center", indent=1 if k else 0, wrap_text=True)
@@ -1129,6 +1140,8 @@ def monta_xlsx(lg):
         P.row_breaks.append(Break(id=r))
     for ws in wb.worksheets:
         impressao(ws)
+    P.print_area = "B1:%s%d" % (get_column_letter(DIR1 + 1), P.max_row)
+    P.print_options.horizontalCentered = True
     return wb, L.cache
 
 
