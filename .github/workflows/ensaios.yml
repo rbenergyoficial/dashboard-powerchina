@@ -87,6 +87,12 @@ jobs:
         if: always()
         run: node scripts/ensaio-lib-alerta.js
 
+      # way2-nao-trava (21/12/2026): a coleta de 5 min contra uma Way2 forjada que trava, pinga, cai no meio, limita e recusa: desiste
+      # dentro do teto, e o teto lido do way2-recent.yml cabe na cadencia. Servidor local, tempo acelerado, sem rede e sem credencial.
+      - name: Ensaio · a coleta da Way2 desiste dentro do prazo (servidor forjado)
+        if: always()
+        run: node scripts/ensaio-coleta-prazo.js
+
       # A leitura condicional do historico do medidor (lib-le-blob) e a fiacao de TODOS os geradores que a usam. Nos workflows de
       # producao (way2-agg, way2-recent) roda so a parte de cada um: um lote que mexe no gen-pr nao congela o agregado nem o ao vivo.
       - name: Ensaio · a leitura condicional do historico do medidor (lib-le-blob, todos os geradores)

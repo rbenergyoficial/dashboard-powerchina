@@ -59,6 +59,10 @@ jobs:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           WAY2_TOKEN: ${{ secrets.WAY2_TOKEN }}
           ELET_LOCAL_DIR: ${{ runner.temp }}/eletrico
+          # way2-nao-trava (21/12/2026): a Way2 presa segurava a rodada ate os 8 min do job, e o relogio pulava as seguintes. Desiste
+          # cedo e a proxima, em 5 min, tenta de novo. O ensaio-coleta-prazo confere que o teto cabe na cadencia.
+          COLETA_CHAMADA_S: '60'
+          COLETA_TETO_S: '150'
         run: node scripts/gen-way2-eletrico.js
 
       # Os 22 circuitos do portal_vivo (curva so com os instantes medidos, retrato num instante so, tensao de LINHA, Q em MVAr,

@@ -59,26 +59,50 @@ function query(dia) {
 // 🔴 O 429 pede ESPERA LONGA, nao mais uma tentativa rapida — a licao ja paga pelo gen-must.js na
 // recarga de 366 dias. Um backoff curto nao alcanca a janela de limite: a chamada falha, o dado
 // ANTIGO fica no ar e nada denuncia.
-function apiGet(q, token, timeout = 90000) {
-  return new Promise((ok, ko) => {
+//
+// way2-nao-trava (21/12/2026): o PRAZO da rodada de 5 min. Sem as duas variaveis (portal-dia, uso manual) tudo segue como antes.
+//   COLETA_CHAMADA_S  prazo RIGIDO de cada chamada. O `timeout` do socket so conta silencio: resposta pingando nunca vence nele.
+//   COLETA_TETO_S     teto da coleta inteira, chamadas e esperas; a tentativa que nao cabe nele nao comeca.
+// Medido: de 20 a 21/12, 35 de 300 rodadas foram canceladas; nas tres abertas, este passo ficou preso ate os 8 min do job. A rodada
+// SEGUINTE coletou em 29 das 35. As esperas somadas (255 s) mais quatro chamadas de 90 s passam dos 8 min: a rodada presa nunca chegava ao proprio erro.
+function segundos(nome) {
+  const v = process.env[nome];
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!(n > 0)) throw new Error(nome + ' invalido: ' + v);
+  return n * 1000;
+}
+const PRAZO_CHAMADA = segundos('COLETA_CHAMADA_S'), TETO_COLETA = segundos('COLETA_TETO_S');
+
+function apiGet(q, token, timeout = 90000, prazo = null) {
+  return new Promise((ok0, ko0) => {
+    let relogio = null;
+    const ok = (v) => { clearTimeout(relogio); ok0(v); }, ko = (e) => { clearTimeout(relogio); ko0(e); };
     const req = https.get({ ...API, path: API.path + '?' + q, headers: { 'Pim-Auth': token }, timeout }, res => {
       if (res.statusCode !== 200) { res.resume(); return ko(Object.assign(new Error('Way2 HTTP ' + res.statusCode), { status: res.statusCode })); }
+      // conexao que cai no meio da resposta: sem isto a promessa nunca fechava e o processo saia com 0, sem gravar nada
+      res.on('error', ko); res.on('aborted', () => ko(new Error('Way2: conexao caiu no meio da resposta')));
       let buf = ''; res.on('data', c => buf += c);
       res.on('end', () => { try { ok(JSON.parse(buf.replace(/^﻿/, ''))); } catch (e) { ko(e); } });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', ko);
+    if (prazo != null) relogio = setTimeout(() => { ko(new Error('Way2 sem resposta completa em ' + Math.round(prazo / 1000) + ' s')); req.destroy(); }, prazo);
   });
 }
 
 async function buscaComEspera(q, token) {
   const esperas = [0, 15000, 60000, 180000];
-  let ultimo;
+  let ultimo, gasto = 0;   // `gasto` soma o tempo de parede, chamadas e esperas
   for (let i = 0; i < esperas.length; i++) {
+    if (TETO_COLETA != null && i && gasto + esperas[i] + (PRAZO_CHAMADA || 0) > TETO_COLETA) break;   // nao cabe: a proxima rodada tenta
+    const t = Date.now();
     if (esperas[i]) await new Promise(r => setTimeout(r, esperas[i]));
-    try { return await apiGet(q, token); }
+    try { return await apiGet(q, token, undefined, PRAZO_CHAMADA); }
     catch (e) {
       ultimo = e;
+      gasto += Date.now() - t;
+      console.error('tentativa %d: %s', i + 1, e.message);
       if (e.status && e.status !== 429 && e.status < 500) throw e;   // 4xx que nao e limite nao melhora esperando
     }
   }
