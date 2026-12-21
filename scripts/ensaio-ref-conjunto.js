@@ -317,6 +317,12 @@ function julgaRetencao(lib) {
   if (lib.retidosVencidos([Object.assign({}, d30, { gref_mwh: 3049.2 })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: 30/11 com outro gref nao venceu');
   if (lib.retidosVencidos([Object.assign({}, d30, { ref_mwh: 3054.1 })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: 30/11 com outra soma das usinas nao venceu');
   if (lib.retidosVencidos([Object.assign({}, d30, { dia: '2026-11-29' })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: outro dia com os numeros de 30/11 nao venceu');
+  // 17/12 (retido-1712): declarado com os numeros dele; so um dos dois patamares republicado (11:30, +20,33 MWh), outra soma das usinas ou outro dia, vence
+  const d17 = { dia: '2026-12-17', ref_mwh: 2500.93, gref_mwh: 2468.79, desde: antes };
+  if (lib.retidosVencidos([d17], t0 + 1000 * H).length) e.push('retidosVencidos: o descompasso declarado de 17/12 venceu');
+  if (lib.retidosVencidos([Object.assign({}, d17, { gref_mwh: 2489.12 })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: 17/12 com o 11:30 republicado nao venceu');
+  if (lib.retidosVencidos([Object.assign({}, d17, { ref_mwh: 2502.4 })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: 17/12 com outra soma das usinas nao venceu');
+  if (lib.retidosVencidos([Object.assign({}, d17, { dia: '2026-12-18' })], t0 + 1000 * H).length !== 1) e.push('retidosVencidos: outro dia com os numeros de 17/12 nao venceu');
   /* a SEGUNDA ROTA do dia retido (RE-042), com os dois arquivos do operador forjados: as nove usinas somam 100 MWh no dia e o
      conjunto 25 (a revisao velha). O legitimo passa; o defeito nosso, o gref de outro lugar, o dia que fecha, o dia ainda no
      ref_hora, a usina faltando no arquivo e o retido sem segunda rota reprovam. */

@@ -233,7 +233,11 @@ function retemDias(refDiaUfv, ruins, desdeAntes, agoraIso) {
  *    3.052,64 x conjunto 3.050,57 MWh. O conjunto ja com 05:00-08:00 pela soma das usinas (ref-2630); o que sobra e UM patamar, 10:30:
  *    gref do conjunto 314,953 MW x soma das nove usinas 319,070 MW (-4,117 MW = -2,06 MWh, a diferenca inteira do dia); 10:00 e 11:00
  *    fecham. Nao e parcela de uma usina (a regra geral nao troca) e nao e o defeito da lista pela soma. Arquivos relidos em 17/12
- *    (conjunto gravado 00:04Z, por usina 16/12 22:42Z): o operador republicou 26/11 certo e ainda nao 27-30/11. */
+ *    (conjunto gravado 00:04Z, por usina 16/12 22:42Z): o operador republicou 26/11 certo e ainda nao 27-30/11.
+ *    17/12/2026 (decisao do humano, 21/12/2026; lote retido-1712): retido desde 18/12 19:14Z; por usina 2.500,93 x conjunto 2.468,79 MWh.
+ *    Dois patamares, e em cada um o conjunto saiu sem UMA usina: 11:30, gref 243,654 x soma 284,31 MW (falta a M8, 40,66); 14:30, 123,53 x
+ *    147,11 MW (falta a M5, 23,57). Os outros 46 fecham. Nos dois a geracao passa da soma, entao o corte do dia nao muda. A regra geral nao
+ *    troca (sao oito parcelas, nao uma). Arquivos do operador regravados em 21/12 15:07Z e 15:08Z sem mudanca. */
 const DESCOMPASSO_DECLARADO = {
   '2026-10-15': { ref_mwh: 2805, gref_mwh: 2555.17, decisao: 'humano, 26/10/2026 (janela-restricao)',
     evidencia: 'por usina 2805,01 x conjunto 2555,17 MWh; verificada 2917,32; arquivos do operador regravados 26/10 15:07Z sem mudanca' },
@@ -241,6 +245,8 @@ const DESCOMPASSO_DECLARADO = {
     evidencia: 'por usina 1968,70 x conjunto 1722,17 MWh (1487,31 cru + 09:30 e 10:30 pela soma); verificada 2101,19; conjunto relido 24/11 03:57Z sem mudanca' },
   '2026-11-30': { ref_mwh: 3052.64, gref_mwh: 3050.57, decisao: 'humano, 17/12/2026 (retido-3011)',
     evidencia: 'por usina 3052,64 x conjunto 3050,57 MWh; so 10:30 nao fecha (gref 314,953 x soma 319,070 MW); conjunto relido 17/12 00:04Z sem republicar 30/11' },
+  '2026-12-17': { ref_mwh: 2500.93, gref_mwh: 2468.79, decisao: 'humano, 21/12/2026 (retido-1712)',
+    evidencia: 'por usina 2500,93 x conjunto 2468,79 MWh; 11:30 sem a M8 e 14:30 sem a M5 (243,654 x 284,31 e 123,53 x 147,11 MW); arquivos do operador regravados 21/12 15:07Z sem mudanca' },
 };
 const declarado = (x) => { const d = x && DESCOMPASSO_DECLARADO[x.dia];
   return !!d && Math.abs(Number(x.ref_mwh) - d.ref_mwh) <= FOLGA_DIA && Math.abs(Number(x.gref_mwh) - d.gref_mwh) <= FOLGA_DIA; };
