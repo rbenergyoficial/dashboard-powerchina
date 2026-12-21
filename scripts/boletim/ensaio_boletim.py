@@ -81,7 +81,23 @@ def casos(F):
     f1 = F.fatos(ex, '2026-11-06', {'feitos': []})
     ok(not any(f.get('ufv') == 'ML' for f in f1), 'meta do ML nunca vira fato (só Complexo e PPA)')
     ok(any(f['id'] == 'meta-Complexo-2026-11' for f in f1), 'meta do Complexo batida no dia vira fato')
-    ok(not any(f['id'].startswith('meta-PPA') for f in f1), 'meta do PPA batida em dia anterior não vira fato de novo')
+    # boletim-meta-sem-perda: a meta batida em dia anterior e ainda não avisada sai, com a data e o valor do dia em que bateu
+    pp = [f for f in f1 if f['id'] == 'meta-PPA-2026-11']
+    ok(len(pp) == 1 and pp[0]['dia'] == '2026-11-05' and abs(pp[0]['valor'] - 550) < .01 and 'reached on 5 Nov 2026' in pp[0]['texto'],
+       'meta batida em dia anterior e não avisada sai com a data em que bateu: %s' % pp)
+    ok(not any(f['tipo'] == 'meta' for f in F.fatos(ex, '2026-11-06', {'feitos': ['fato:meta-PPA-2026-11', 'fato:meta-Complexo-2026-11']})),
+       'meta já avisada não sai de novo nos dias seguintes')
+    ok(not any(f['tipo'] == 'meta' for f in F.fatos(executivo(9e9, 9e9), '2026-11-06', {'feitos': []})), 'meta não batida não vira fato')
+    def novembro(parcial=(), meta=3000.0):   # o caso de nov/26: 30 dias de 100, meta 3000 só batida no dia 30; dezembro com 1 dia
+        s = [{'ufv': 'Complexo', 'dia': f'2026-11-{i:02d}', 'liq_mwh': 100.0, 'parcial': i in parcial} for i in range(1, 31)]
+        s += [{'ufv': 'Complexo', 'dia': f'2026-12-{i:02d}', 'liq_mwh': 100.0, 'parcial': False} for i in range(1, 11)]
+        return {'serie_dia_ufv': s, 'manchete_ufv': [{'ufv': 'Complexo', 'mes': '2026-11', 'meta_mwh': meta}, {'ufv': 'Complexo', 'mes': '2026-12', 'meta_mwh': 9e9}]}
+    metas = lambda e, d, fe=(): [(f['id'], f['dia']) for f in F.fatos(e, d, {'feitos': list(fe)}) if f['tipo'] == 'meta']
+    ok(metas(novembro((30,)), '2026-11-30') == [], 'último dia ainda parcial: a meta não se afirma')
+    ok(metas(novembro(), '2026-12-01') == [('meta-Complexo-2026-11', '2026-11-30')], 'o dia 30 fechou depois: a meta de novembro sai no boletim de 01/12')
+    ok(metas(novembro(), '2026-12-01', ['fato:meta-Complexo-2026-11']) == [], 'a meta do mês anterior já avisada não se repete')
+    ok(metas(novembro(), '2026-12-06') == [], 'passado o dia 5, a meta do mês anterior não sai mais (nem as antigas, ao publicar)')
+    ok(metas(novembro((10,), 2500.0), '2026-12-01') == [], 'dia do meio sem medição fechada: a data não se afirma, espera')
     feitos = ['fato:' + f['id'] for f in f1]
     ok(F.fatos(ex, '2026-11-06', {'feitos': feitos}) == [], 'fato já dado não se repete')
     ok(any(f['id'] == 'recorde-2026-11-06' for f in F.fatos(executivo(), '2026-11-06', {'feitos': []})), 'recorde diário vira fato')
@@ -529,7 +545,12 @@ PLANTIOS_IMG = [
 
 PLANTIOS = [
     ('a meta do ML vira fato', "for u in ('Complexo', 'PPA'):", "for u in ('Complexo', 'PPA', 'ML'):"),
-    ('o fato se repete', "if acum >= man['meta_mwh'] > antes and 'fato:' + fid not in feitos", "if acum >= man['meta_mwh'] > antes"),
+    ('o fato se repete', "if not man or not man.get('meta_mwh') or 'fato:' + fid in feitos:", "if not man or not man.get('meta_mwh'):"),
+    ('a meta batida em dia anterior volta a se perder', "            if bateu:\n", "            if bateu == dia:\n"),
+    ('a meta sai com a data do boletim', "                    bateu = d\n", "                    bateu = dia\n"),
+    ('o mês anterior não é olhado', "META_VOLTA_DIAS = 5 ", "META_VOLTA_DIAS = 0 "),
+    ('a meta antiga ressuscita no meio do mês', "META_VOLTA_DIAS = 5 ", "META_VOLTA_DIAS = 31 "),
+    ('o dia sem medição fechada é pulado', "                if d not in por_dia:   # dia sem medição fechada (ou o fim do mês): a data não se afirma; a rodada seguinte confere de novo\n                    break\n", "                if d not in por_dia:\n                    continue\n"),
     ('a guarda de "ONS apurou 0" some', "PROIBIDO = [re.compile(r'ONS\\s+apurou\\s+0', re.I), re.compile(r'apurou\\s+0[,.]?0*\\s*MWh', re.I)]", "PROIBIDO = []"),
     ('texto em português vai ao grupo', "    sem_portugues(n.get('texto', ''))   # ao grupo vai só inglês", "    pass   # ao grupo vai só inglês"),
     ('o estimado perde a marca', "return f'Limited by the ONS: ≈ {nf_en(ld[\"est\"])} MWh estimated", "return f'Limited by the ONS: {nf_en(ld[\"est\"])} MWh"),

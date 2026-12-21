@@ -23,6 +23,7 @@ import re
 
 MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 SEMANA = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
+META_VOLTA_DIAS = 5     # boletim-meta-sem-perda: até este dia do mês, a meta do mês anterior que não foi avisada ainda sai
 MARCO_GWH = 50          # um aviso a cada 50 GWh de energia acumulada desde a operação comercial
 # O HORÁRIO DO DIÁRIO, num lugar só: a partir desta hora de Brasília (HH:MM) o diário do dia anterior sai. 08:00 (humano, 08/11/2026: "O
 # boletim diário pode ser 08h00"): depois do executivo (07:13, PR e irradiação do dia completos) e da coleta Sungrow da cadeia da manhã
@@ -244,19 +245,32 @@ def fatos(executivo, dia, estado):
     out = []
     serie = [r for r in executivo.get('serie_dia_ufv', []) if r.get('liq_mwh') is not None and not r.get('parcial')]
     # meta do mês batida (só Complexo e PPA: humano, 07/11/2026)
-    mes = dia[:7]
-    for u in ('Complexo', 'PPA'):
-        man = next((m for m in executivo.get('manchete_ufv', []) if m.get('ufv') == u and m.get('mes') == mes), None)
-        if not man or not man.get('meta_mwh'):
-            continue
-        dias = sorted(r['dia'] for r in serie if r['ufv'] == u and r['dia'][:7] == mes and r['dia'] <= dia)
-        acum = sum(r['liq_mwh'] for r in serie if r['ufv'] == u and r['dia'][:7] == mes and r['dia'] <= dia)
-        antes = sum(r['liq_mwh'] for r in serie if r['ufv'] == u and r['dia'][:7] == mes and r['dia'] < dia)
-        fid = f'meta-{u}-{mes}'
-        if acum >= man['meta_mwh'] > antes and 'fato:' + fid not in feitos and dias and dias[-1] == dia:
-            out.append({'id': fid, 'tipo': 'meta', 'ufv': u, 'dia': dia, 'valor': acum, 'meta': man['meta_mwh'],
-                        'texto': f'SIGO · Key fact · {"Complex" if u == "Complexo" else u}: {MES_EN[int(mes[5:]) - 1]} target reached on {data_en(dia)}. '
-                                 f'{nf_en(acum)} MWh of {nf_en(man["meta_mwh"])} MWh ({nf_en(acum / man["meta_mwh"] * 100, 1)}%).'})
+    # boletim-meta-sem-perda (21/12/2026): vale "a meta está batida e ainda não foi avisada", não "foi batida neste dia". A de nov/26 do
+    # Complexo se perdeu porque 30/11 fechou na medição depois do boletim dele. A data e o valor são os do dia em que a soma passou a
+    # meta, e só com todos os dias até ele fechados. Nos primeiros dias do mês, o mês anterior também é olhado.
+    meses = [dia[:7]]
+    if int(dia[8:]) <= META_VOLTA_DIAS:
+        meses.insert(0, (dt.date.fromisoformat(dia[:7] + '-01') - dt.timedelta(days=1)).isoformat()[:7])
+    for mes in meses:
+        for u in ('Complexo', 'PPA'):
+            fid = f'meta-{u}-{mes}'
+            man = next((m for m in executivo.get('manchete_ufv', []) if m.get('ufv') == u and m.get('mes') == mes), None)
+            if not man or not man.get('meta_mwh') or 'fato:' + fid in feitos:
+                continue
+            por_dia = {r['dia']: r['liq_mwh'] for r in serie if r['ufv'] == u and r['dia'][:7] == mes and r['dia'] <= dia}
+            acum, bateu = 0, None
+            for n in range(1, 32):
+                d = f'{mes}-{n:02d}'
+                if d not in por_dia:   # dia sem medição fechada (ou o fim do mês): a data não se afirma; a rodada seguinte confere de novo
+                    break
+                acum += por_dia[d]
+                if acum >= man['meta_mwh']:
+                    bateu = d
+                    break
+            if bateu:
+                out.append({'id': fid, 'tipo': 'meta', 'ufv': u, 'dia': bateu, 'valor': acum, 'meta': man['meta_mwh'],
+                            'texto': f'SIGO · Key fact · {"Complex" if u == "Complexo" else u}: {MES_EN[int(mes[5:]) - 1]} target reached on {data_en(bateu)}. '
+                                     f'{nf_en(acum)} MWh of {nf_en(man["meta_mwh"])} MWh ({nf_en(acum / man["meta_mwh"] * 100, 1)}%).'})
     # recorde de geração diária do Complexo
     cx = sorted(((r['liq_mwh'], r['dia']) for r in serie if r['ufv'] == 'Complexo' and r['dia'] <= dia), reverse=True)
     hoje = next((v for v, d in cx if d == dia), None)
