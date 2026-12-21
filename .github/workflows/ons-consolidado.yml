@@ -1,7 +1,7 @@
 name: ONS consolidado (_all.json diario)
 on:
   schedule:
-        - cron: '17 18 * * *'   # ~15h Brasilia, depois do ONS publicar · min 17 foge do :00
+        - cron: '17 15-18 * * *'   # 12h17 a 15h17 de Brasilia: o ONS publica o dia anterior perto das 12h08; rodada sem CSV novo diz "sem novidade" · min 17 foge do :00
   workflow_dispatch: {}
 concurrency:
   # por branch: um dispatch de outra branch (que falha na guarda do main) nao cancela nem desloca a fila do main

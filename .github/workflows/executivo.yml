@@ -2,6 +2,7 @@ name: Executivo -> executivo.json (visao executiva)
 on:
   schedule:
           - cron: '13 4,9-22 * * *' # 01h BRT (fecha o dia anterior) + 06h-19h BRT · min 13 foge do congestionamento do :00
+          - cron: '43 12-20 * * *' # 09h43-17h43 BRT: segunda rodada da hora com sol (a energia de hoje renova a cada 30 min) e leva o ONS das 12h17
   workflow_dispatch: {}
 concurrency:
   # por branch: um dispatch de outra branch (que falha na guarda do main) nao cancela nem desloca a fila do main
