@@ -71,6 +71,17 @@ function lembra(nome, etag, buf, ultimaMod) {
   const um = ultimaMod ? new Date(ultimaMod).toUTCString() : null;   // o lastModified que o upload devolveu
   if (PROP && PROP.test(nome) && gravaP(dirP(), nome, etag, buf, um)) EP.lembrados++;
 }
+/* custo-saida-pipeline (15/12/2026): a cópia própria pela etag que quem chama JÁ tem (o getProperties que o gen-dia-corrente faz para o If-Match
+   da gravação). Mesma etag = mesmos bytes: o storage troca a etag a cada gravação e nunca a repete. Devolve o Buffer da cópia, ou null (sem as duas
+   variáveis, nome fora do padrão, sem cópia, outra etag), e aí quem chama baixa como antes. Aspas e o W/ da etag fraca não contam. */
+const etagNu = (e) => String(e == null ? '' : e).replace(/^W\//, '').replace(/^"|"$/g, '');
+function copiaSeEtag(nome, etag) {
+  if (!PROP || !PROP.test(nome) || !etagNu(etag)) return null;
+  const dp = dirP(), cp = dp ? leP(dp, nome) : null;
+  if (!cp || etagNu(cp.etag) !== etagNu(etag)) return null;
+  EP.copia++; EP.bytesCopia += cp.buf.length;
+  return cp.buf;
+}
 /* a poda (só o ESCRITOR chama, no fim, depois de gravar tudo): sai do disco a cópia de nome que esta rodada não leu nem lembrou — o nome que
    deixou de ser gravado não viaja para sempre no cache do workflow */
 function podaProprios() {
@@ -202,4 +213,4 @@ async function json(url) {
 }
 function cabecalho(url) { return pede(url, null, 'HEAD'); }
 
-module.exports = { pede, bytes, json, cabecalho, modo, nomeDe, BASE, lembra, podaProprios, resumoProprios, _est: EP, _usa: (c) => { CONT = c; }, _zeraAviso: () => { avisou = false; } };
+module.exports = { pede, bytes, json, cabecalho, modo, nomeDe, BASE, lembra, copiaSeEtag, podaProprios, resumoProprios, _est: EP, _usa: (c) => { CONT = c; }, _zeraAviso: () => { avisou = false; } };

@@ -98,12 +98,19 @@ jobs:
       # pausa, recusa o passado torto e a cauda torta (PROMOVER dia-noite-encolhe; 08/10/2026 ficou congelado as 19:20).
       - name: Ensaio · o remendo segue a noite e recusa a leitura torta (gerador)
         run: node scripts/ensaio-dia-noite.js
+      # 💰 custo-saida-pipeline (15/12/2026): a copia propria do executivo e do hora_ufv (sem rede, ~1 s): a lib ou a fiacao quebrada para
+      #    aqui, antes do dia em curso que a usa (o mesmo lugar do ensaio da leitura condicional, acima)
+      - name: Ensaio · copia propria do executivo
+        run: node scripts/ensaio-recent-proprios.js
       - name: Dia em curso no executivo.json
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           ELET_LOCAL_DIR: ${{ runner.temp }}/eletrico
           CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob
+          # 💰 custo-saida-pipeline (15/12/2026): o executivo (0,36 MB) e o hora_ufv (0,13 MB) pela copia que este passo gravou ou leu,
+          #    quando a etag do storage e a dela; o resumo do assistente e o ensaio da manchete, abaixo, leem a mesma copia (304)
+          LE_DADOS_PROPRIOS: '^(executivo|hora_ufv)\.json$'
         run: node scripts/gen-dia-corrente.js
       # export-att-fim (22/10/2026): saiu daqui o atalho que rodava o gen-perdas quando a cópia do supervisório ficava velha. O
       # export _ATT acabou em 15/10 e não é mais fonte: a cópia fica velha para sempre e o atalho regravava o mesmo dado a cada
@@ -123,6 +130,10 @@ jobs:
         if: always()
         env:
           DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado: a SAS de leitura (revogavel), nao o OIDC que grava
+          # 💰 custo-saida-pipeline: o executivo publicado pela copia que o passo do dia em curso gravou, com o 304 do storage como prova de
+          #    que e o mesmo blob (regravado por outro, vem inteiro)
+          CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob
+          LE_DADOS_PROPRIOS: '^executivo\.json$'
         run: node scripts/ensaio-manchete-noite.js --produto
       - name: Ensaio · circuitos do portal_vivo (produto)
         if: always()
@@ -163,10 +174,13 @@ jobs:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           # 💰 os blobs que mudam poucas vezes por dia (o oleo, as perdas, o inventario e a disponibilidade dos inversores, os ativos)
-          #    pela copia em disco, confirmada pelo 304 do storage, em vez de inteiros de 5 em 5 min. Os que mudam de hora em hora ou
-          #    mais ficam fora; a chave do cache leva estes, entao a copia nova e guardada quando um deles muda.
+          #    pela copia em disco, confirmada pelo 304 do storage, em vez de inteiros de 5 em 5 min.
+          # 💰 custo-saida-pipeline (15/12/2026): tambem o executivo (o passo do dia em curso acabou de gravar ou ler a copia: 304), e os que
+          #    mudam de 15 em 15 min ou de hora em hora (pr, pr_ufv, ppc_restricao, trafo_diario, must_5min: 0,55 MB por rodada; 2 a 11
+          #    rodadas de cada 3 a 12 pela copia). Antes ficavam fora para a chave do cache nao mudar a toda rodada; com o executivo, que muda
+          #    a toda rodada, ela muda de qualquer jeito.
           CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob
-          LE_DADOS_PROPRIOS: '^(oleo|perdas_diario|inv_scada|sg_disp_dia|portal_ativos)\.json$'
+          LE_DADOS_PROPRIOS: '^(oleo|perdas_diario|inv_scada|sg_disp_dia|portal_ativos|executivo|pr|pr_ufv|ppc_restricao|trafo_diario|must_5min)\.json$'
         run: node scripts/gen-agente-om.js
       # Sobre o que subiu: atingido = energia / meta com folga do arredondamento, meta rateada abaixo da do mes, capacidades
       # fechando 343,77 MW, 12 entidades, mes em curso fora dos fechados; cinco defeitos plantados reprovam cada um.
@@ -249,7 +263,8 @@ jobs:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
         run: node scripts/gen-alarmes-eventos.js
       # ⚠️ Falhar ao guardar a copia nao derruba o job: a proxima execucao so baixa mais. A chave e o hash das marcas: execucao sem
-      #    dia novo nao regrava o cache.
+      #    dia novo nao regrava o cache. Desde o custo-saida-pipeline (15/12/2026) a marca do executivo muda a cada remendo: quase toda
+      #    rodada grava uma entrada nova (~4 MB); a faxina-cache tira as superadas.
       - name: Guardar a copia do historico do medidor
         if: ${{ !cancelled() && hashFiles('.cache-blob/publico/*.meta', '.cache-blob/proprios/*.meta') != '' }}
         continue-on-error: true

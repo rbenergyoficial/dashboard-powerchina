@@ -185,8 +185,9 @@ function nova(lib) { delete require.cache[require.resolve(lib)]; return require(
     ok(iJ > 0 && iC > iJ && iC < iS && /\n      LE_DADOS_PROPRIOS: '/.test(w.slice(iJ, iS)) && (w.match(/CACHE_BLOB_DIR: \$\{\{ github\.workspace \}\}\/\.cache-blob/g) || []).length === 1
       && iR > iS && iR < nodes[0] && iG > nodes[nodes.length - 1], 'executivo.yml: a copia no env do job (com LE_DADOS_PROPRIOS), restaurada antes do primeiro node e guardada depois do ultimo');
   }
-  /* way2-recent: 3 passos (snapshot, dia em curso e, desde o custo-executivo, o resumo do assistente com LE_DADOS_PROPRIOS) */
-  for (const [wf, passos] of [['way2-recent.yml', 3], ['way2-agg.yml', 1], ['trafo-medidor.yml', 2]].filter(([w]) => julga(w))) {   /* + trafo-medidor (trafo-alvo-ensaio): o gerador e o --produto */   /* fonte-perfil-way2 (20/10): o --produto do ensaio-fontes-exec reconta o medidor pela copia */
+  /* way2-recent: 4 passos (snapshot, dia em curso e, desde o custo-executivo, o resumo do assistente com LE_DADOS_PROPRIOS; desde o
+     custo-saida-pipeline, 15/12/2026, o ensaio da manchete do produto, que le o executivo pela copia que o dia em curso gravou) */
+  for (const [wf, passos] of [['way2-recent.yml', 4], ['way2-agg.yml', 1], ['trafo-medidor.yml', 2]].filter(([w]) => julga(w))) {   /* + trafo-medidor (trafo-alvo-ensaio): o gerador e o --produto */   /* fonte-perfil-way2 (20/10): o --produto do ensaio-fontes-exec reconta o medidor pela copia */
     const w = W(wf), iR = w.indexOf('Restaurar a copia do historico do medidor'), iG = w.indexOf('Guardar a copia do historico do medidor');
     const iC = w.indexOf('CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob');
     ok(iR > 0 && iC > iR && iG > w.lastIndexOf('CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-blob') && (w.match(/CACHE_BLOB_DIR: \$\{\{ github\.workspace \}\}\/\.cache-blob/g) || []).length === passos, wf + ': restaura ANTES do primeiro gerador, guarda DEPOIS do ultimo, ' + passos + ' passo(s) com CACHE_BLOB_DIR');

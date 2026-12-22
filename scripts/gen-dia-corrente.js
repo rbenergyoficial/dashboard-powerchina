@@ -178,7 +178,13 @@ async function fechaOntem(j, hoje, mes) {
   const bc = cont.getBlockBlobClient(BLOB);
   const props = await bc.getProperties();
   const etag = props.etag;
-  const buf = await bc.downloadToBuffer();
+  // 💰 custo-saida-pipeline (15/12/2026): o executivo (0,36 MB) saia inteiro do storage a cada 5 min, e de novo no resumo do assistente e no
+  //    ensaio da manchete do mesmo job. Com LE_DADOS_PROPRIOS e CACHE_BLOB_DIR no passo, a copia que ESTE gerador gravou (ou leu) vale quando
+  //    a etag do getProperties acima e a dela: o storage troca a etag a cada gravacao. Etag diferente (a rodada completa do executivo
+  //    regravou), sem copia ou sem as variaveis: baixa como antes. O If-Match da gravacao continua com a etag lida aqui.
+  const copiaE = CONTAINER === 'dados' ? LD.copiaSeEtag(BLOB, etag) : null;
+  const buf = copiaE || await bc.downloadToBuffer();
+  if (!copiaE && CONTAINER === 'dados') LD.lembra(BLOB, etag, buf, props.lastModified);
   let bytes = buf;
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = zlib.gunzipSync(bytes);
   const j = JSON.parse(bytes.toString('utf8').replace(/^﻿/, ''));
@@ -276,11 +282,14 @@ async function fechaOntem(j, hoje, mes) {
 
   const saida = zlib.gzipSync(Buffer.from(JSON.stringify(j), 'utf8'));
   try {
-    await bc.upload(saida, saida.length, {
+    const up = await bc.upload(saida, saida.length, {
       conditions: { ifMatch: etag },
       blobHTTPHeaders: { blobContentType: 'application/json', blobContentEncoding: 'gzip',
         blobCacheControl: 'public, max-age=60' },
     });
+    // a copia dos bytes que subiram, com a etag que o upload devolveu: os leitores seguintes (o resumo do assistente, o ensaio do produto e
+    // a proxima rodada) pedem com If-None-Match e recebem 304
+    if (CONTAINER === 'dados' && up && up.etag) LD.lembra(BLOB, up.etag, saida, up.lastModified);
   } catch (e) {
     if (e.statusCode === 412) { console.log('o executivo foi reescrito no meio — desisto, a proxima rodada refaz'); return; }
     throw e;
@@ -304,7 +313,10 @@ async function fechaOntem(j, hoje, mes) {
   try {
     const bh = cont.getBlockBlobClient(BLOB_H);
     const ph = await bh.getProperties();
-    const bufH = await bh.downloadToBuffer();
+    // 💰 custo-saida-pipeline: a mesma copia pela etag (hora_ufv.json, 0,13 MB a cada 5 min)
+    const copiaH = CONTAINER === 'dados' ? LD.copiaSeEtag(BLOB_H, ph.etag) : null;
+    const bufH = copiaH || await bh.downloadToBuffer();
+    if (!copiaH && CONTAINER === 'dados') LD.lembra(BLOB_H, ph.etag, bufH, ph.lastModified);
     let by = bufH;
     if (by[0] === 0x1f && by[1] === 0x8b) by = zlib.gunzipSync(by);
     const jh = JSON.parse(by.toString('utf8').replace(/^﻿/, ''));
@@ -340,11 +352,12 @@ async function fechaOntem(j, hoje, mes) {
     jh.gerado_em = new Date().toISOString();
 
     const saiH = zlib.gzipSync(Buffer.from(JSON.stringify(jh), 'utf8'));
-    await bh.upload(saiH, saiH.length, {
+    const upH = await bh.upload(saiH, saiH.length, {
       conditions: { ifMatch: ph.etag },
       blobHTTPHeaders: { blobContentType: 'application/json', blobContentEncoding: 'gzip',
         blobCacheControl: 'public, max-age=60' },
     });
+    if (CONTAINER === 'dados' && upH && upH.etag) LD.lembra(BLOB_H, upH.etag, saiH, upH.lastModified);
     const p = novas.find((x) => x.h === ultNovo && x.ufv === 'Complexo') || {};
     console.log('camada horaria de ' + hoje + ': ' + novas.length + ' linhas, ate ' + ultNovo + 'h'
       + (p.parcial ? ' (em curso, ' + p.min + ' min)' : '') + ' · Complexo ' + p.mwh + ' MWh');

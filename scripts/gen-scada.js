@@ -222,8 +222,12 @@ async function loadRawBuffers() {
   // 🔴 Saber O QUE HA no container e diferente de saber o que o filtro aceitou. Sem isto, um
   // "nenhuma planilha encontrada" nao diz se o container esta vazio ou se o padrao nao casou —
   // e as duas hipoteses mandam procurar em lugares opostos.
+  // 💰 custo-saida-pipeline (15/12/2026): UMA listagem do container para o inventario, a busca do IIRR e as planilhas. Eram tres listagens
+  //    inteiras do scada-raw (~7.600 blobs, ~5 MB de resposta cada) a cada rodada
+  const lista = [];
+  for await (const b of cont.listBlobsFlat()) lista.push(b);
   { const inv = {}; let tot = 0; const amostra = [];
-    for await (const b of cont.listBlobsFlat()) {
+    for (const b of lista) {
       tot++;
       const e = (b.name.split('/').pop().match(/\.[a-z0-9]+$/i) || ['(sem)'])[0].toLowerCase();
       inv[e] = (inv[e] || 0) + 1;
@@ -233,7 +237,7 @@ async function loadRawBuffers() {
       + Object.entries(inv).map(([e, c]) => e + ':' + c).join(' '));
     console.log('  primeiros nomes: ' + (amostra.join(' | ') || '(vazio)'));
     const iirr = [];
-    for await (const b of cont.listBlobsFlat()) {
+    for (const b of lista) {
       const n = b.name.split('/').pop();
       // ⚠️ CONTENDO, nao comecando por: o blob chega como <id>_<nome> e ancorar no inicio faz a
       // investigacao confirmar a hipotese errada — foi o que aconteceu na primeira rodada.
@@ -259,7 +263,7 @@ async function loadRawBuffers() {
   //    Actions (`lib-cache-blob.js`, CACHE_BLOB_DIR) e so a planilha nova e baixada. Continua lendo TODAS.
   const cache = require('./lib-cache-blob').abre(RAW_CONTAINER);
   const todos = [];
-  for await (const b of cont.listBlobsFlat()) {
+  for (const b of lista) {
     if (!/\.xlsx$/i.test(b.name)) continue;
     const m = b.name.split('/').pop().match(/^(\d+)_/);
     todos.push({ nome: b.name, id: m ? Number(m[1]) : 0, bytes: b.properties.contentLength || 0, item: b });

@@ -237,7 +237,11 @@ async function fontesDoContainer(cont) {
     // comparar o nome todo ordena pelo ID DO ITEM, que nao tem relacao com a data.
     const carimbo = (x) => { const m = x.split('/').pop().match(/IIRR_(\d{8}_\d{6})\.csv$/i); return m ? m[1] : null; };
     let melhor = null, marca = null, vistos = 0, totalBlobs = 0;
-    for await (const b of c.listBlobsFlat()) {
+    // 💰 custo-saida-pipeline (15/12/2026): UMA listagem do container para as tres buscas (o historico, os diarios e o auxiliar). Eram tres
+    //    listagens inteiras do scada-raw (~7.600 blobs, ~5 MB de resposta cada) a cada rodada do executivo: ~15 MB de saida, 16 vezes por dia
+    const lista = [];
+    for await (const b of c.listBlobsFlat()) lista.push(b);
+    for (const b of lista) {
       totalBlobs++;
       const k = carimbo(b.name);
       if (!k) continue;
@@ -259,7 +263,7 @@ async function fontesDoContainer(cont) {
       const m = x.split('/').pop().match(/IRR_GERAL_(\d{8}_\d{6})\.csv$/i); return m ? m[1] : null;
     };
     const diarios = [];
-    for await (const b of c.listBlobsFlat()) {
+    for (const b of lista) {
       const k = carimboD(b.name);
       if (k) diarios.push({ nome: b.name, k, item: b });
     }
@@ -276,7 +280,7 @@ async function fontesDoContainer(cont) {
       const m = x.split('/').pop().match(/_IRR_(\d{8}_\d{6})\.csv$/i); return m ? m[1] : null;
     };
     const aux = [];
-    for await (const b of c.listBlobsFlat()) {
+    for (const b of lista) {
       const k = carimboA(b.name);
       if (k) aux.push({ nome: b.name, k, item: b });
     }

@@ -150,7 +150,7 @@ function item(blobs, nome, comMd5 = true) {
   /* custo-sungrow (24/10/2026): o gen-sungrow le os exports do SCADA (scada-raw) pela copia; o workflow restaura e guarda o diretorio */
   { const src = fs.readFileSync(path.join(__dirname, 'gen-sungrow.js'), 'utf8');
     const ex = src.slice(src.indexOf('async function exportsScada'), src.indexOf('async function vidaDoExport'));
-    ok(/require\('\.\/lib-cache-blob'\)\.abre\(SCADA_RAW\)/.test(src) && /ler: async \(\) => CACHE_SC\.baixa\(c, b\)/.test(ex) && ex.length > 0 && !/downloadToBuffer/.test(ex),
+    ok(/require\('\.\/lib-cache-blob'\)\.abre\(SCADA_RAW[,)]/.test(src) && /ler: async \(\) => CACHE_SC\.baixa\(c, b\)/.test(ex) && ex.length > 0 && !/downloadToBuffer/.test(ex),
       'gen-sungrow.js baixa os exports do SCADA pela copia (e nenhum download direto na leitura deles)');
     ok(/CACHE_SC\.poda\(\); CACHE_SC\.resumo\(\)/.test(src), 'gen-sungrow.js poda e resume a copia dos exports');
     const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'sungrow.yml'), 'utf8');
@@ -195,6 +195,92 @@ function item(blobs, nome, comMd5 = true) {
     ok(t > iG && t < s && /du -sm \.cache-banco\/backup-dados-scada/.test(ps[t].corpo) && ps[s].corpo.indexOf('fromJSON(steps.tam.outputs.mb) <= 400') >= 0,
       'alarmes-scada.yml: a rodada normal que refaz historico (copia acima de 400 MB) nao guarda a copia');
     ok(/require\('\.\/lib-cache-blob'\)\.abre\(RAW\)/.test(src) && /cache\.poda\(\)/.test(src), 'gen-alarmes-scada.js: le pela lib-cache-blob e poda'); }
+
+  /* custo-saida-pipeline (15/12/2026): a retencao por dias (abre(container, dir, { retemDias })). A suite roda contra a lib de verdade e contra
+     tres plantios, que tem de reprovar: a retencao que ignora o limite, a marca regravada a cada uso (a chave do cache mudaria toda rodada) e a
+     retencao ligada sem a opcao (o comportamento dos outros geradores mudaria) */
+  console.log('13. retencao: o export usado nos ultimos N dias fica; o mais velho, o sem marca de uso e o de quem nao pediu retencao saem');
+  async function suiteRetencao(lib) {
+    const f = [];
+    const exige = (cond, msg) => { if (!cond) f.push(msg); };
+    const bl = {
+      'x/M04_20260930_120000.csv': { etag: '"0xA"', buf: Buffer.from('a'.repeat(300)) },
+      'x/M05_20260930_120000.csv': { etag: '"0xB"', buf: Buffer.from('b'.repeat(300)) },
+      'x/M06_20260930_120000.csv': { etag: '"0xC"', buf: Buffer.from('c'.repeat(300)) },
+      'x/M07_20260930_120000.csv': { etag: '"0xD"', buf: Buffer.from('d'.repeat(300)) },
+    };
+    const ct = container(bl);
+    const dia = (n) => new Date(Date.now() - 3 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
+    const marca = (d, nome, usado) => { const fm = path.join(d, 'scada-raw', nomeArq(nome) + '.meta'); const m = JSON.parse(fs.readFileSync(fm, 'utf8'));
+      if (usado === undefined) delete m.usado; else m.usado = usado; fs.writeFileSync(fm, JSON.stringify(m)); };
+    const resta = (d) => new Set(fs.readdirSync(path.join(d, 'scada-raw')));
+    // a) com retencao de 7 dias: usado ha 2 dias fica, ha 7 fica (o limite e inclusivo), ha 8 sai, sem marca de uso sai
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-cache-ret-'));
+      for (const n of Object.keys(bl)) await lib.abre('scada-raw', d, { retemDias: 7 }).baixa(ct, item(bl, n));
+      marca(d, 'x/M04_20260930_120000.csv', dia(2)); marca(d, 'x/M05_20260930_120000.csv', dia(7));
+      marca(d, 'x/M06_20260930_120000.csv', dia(8)); marca(d, 'x/M07_20260930_120000.csv', undefined);
+      const k = lib.abre('scada-raw', d, { retemDias: 7 }); k.poda(); const r = resta(d);
+      exige(r.has(nomeArq('x/M04_20260930_120000.csv')) && r.has(nomeArq('x/M04_20260930_120000.csv') + '.meta'), 'usado ha 2 dias ficou (dado e marca)');
+      exige(r.has(nomeArq('x/M05_20260930_120000.csv')), 'usado ha 7 dias ficou (limite inclusivo)');
+      exige(!r.has(nomeArq('x/M06_20260930_120000.csv')) && !r.has(nomeArq('x/M06_20260930_120000.csv') + '.meta'), 'usado ha 8 dias saiu (dado e marca)');
+      exige(!r.has(nomeArq('x/M07_20260930_120000.csv')), 'marca sem o dia de uso (copia de antes da retencao) saiu');
+      const rs = k.resumo(); exige(rs.retidos === 2 && rs.podados === 2, 'resumo: 2 retidos e 2 podados (' + rs.retidos + ', ' + rs.podados + ')');
+      // a rodada seguinte acha o retido pela copia, sem rede
+      const antes = ct.downloads; const b = await lib.abre('scada-raw', d, { retemDias: 7 }).baixa(ct, item(bl, 'x/M04_20260930_120000.csv'));
+      exige(ct.downloads === antes && Buffer.compare(b, bl['x/M04_20260930_120000.csv'].buf) === 0, 'o retido veio da copia na rodada seguinte, sem download'); }
+    // b) a marca de uso e por DIA: usar de novo no mesmo dia nao regrava a marca; usar num dia novo regrava com hoje
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-cache-ret-')); const n = 'x/M04_20260930_120000.csv';
+      await lib.abre('scada-raw', d, { retemDias: 7 }).baixa(ct, item(bl, n));
+      const fm = path.join(d, 'scada-raw', nomeArq(n) + '.meta'); const m1 = fs.readFileSync(fm, 'utf8');
+      exige(JSON.parse(m1).usado === dia(0), 'o download grava o dia de hoje na marca (' + JSON.parse(m1).usado + ')');
+      await lib.abre('scada-raw', d, { retemDias: 7 }).baixa(ct, item(bl, n));
+      exige(fs.readFileSync(fm, 'utf8') === m1, 'o uso no mesmo dia nao regrava a marca (a chave do cache nao muda a toa)');
+      marca(d, n, dia(3)); await lib.abre('scada-raw', d, { retemDias: 7 }).baixa(ct, item(bl, n));
+      exige(JSON.parse(fs.readFileSync(fm, 'utf8')).usado === dia(0), 'o uso num dia novo regrava a marca com hoje'); }
+    // c) sem a opcao, nada muda: a marca nao leva o dia de uso e a poda tira tudo o que a rodada nao usou, mesmo usado ontem
+    { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ensaio-cache-ret-')); const n = 'x/M05_20260930_120000.csv';
+      await lib.abre('scada-raw', d).baixa(ct, item(bl, n));
+      exige(!('usado' in JSON.parse(fs.readFileSync(path.join(d, 'scada-raw', nomeArq(n) + '.meta'), 'utf8'))), 'sem a opcao, a marca e a de antes (sem o dia de uso)');
+      marca(d, n, dia(1)); const k = lib.abre('scada-raw', d); k.poda();
+      exige(resta(d).size === 0 && k.resumo().retidos === 0, 'sem a opcao, a poda tira o usado ontem (comportamento de antes)'); }
+    return f;
+  }
+  { const fr = await suiteRetencao(require('./lib-cache-blob'));
+    ok(fr.length === 0, 'retencao na lib de verdade' + (fr.length ? ': ' + fr.join(' | ') : ' (9 conferencias)'));
+    const fonte = fs.readFileSync(path.join(__dirname, 'lib-cache-blob.js'), 'utf8');
+    const plantios = [
+      ['retencao sem o limite de dias', "/ 864e5 <= retemDias;", "/ 864e5 <= 1e9;"],
+      ['marca com o instante em vez do dia (muda a chave do cache a cada rodada)', "Object.assign({}, meta, { usado: hoje })", "Object.assign({}, meta, { usado: hoje + 'T' + Date.now() })"],
+      ['retencao ligada sem a opcao', "const retemDias = Math.max(0, Math.floor(Number(opcoes && opcoes.retemDias)) || 0);", "const retemDias = Math.max(0, Math.floor(Number(opcoes && opcoes.retemDias)) || 7);"],
+    ];
+    for (const [nome, de, para] of plantios) {
+      ok(fonte.split(de).length === 2, 'plantio "' + nome + '": o trecho existe uma vez na lib');
+      const arq = path.join(__dirname, '.plantio-cache-blob-' + process.pid + '.js');
+      fs.writeFileSync(arq, fonte.replace(de, para));
+      try { delete require.cache[arq]; const fp = await suiteRetencao(require(arq)); ok(fp.length > 0, 'plantio "' + nome + '" reprova: ' + (fp[0] || 'NADA REPROVOU')); }
+      finally { fs.unlinkSync(arq); }
+    }
+    const src = fs.readFileSync(path.join(__dirname, 'gen-sungrow.js'), 'utf8');
+    ok(/require\('\.\/lib-cache-blob'\)\.abre\(SCADA_RAW, undefined, \{ retemDias: Number\(process\.env\.SCADA_RETEM_DIAS\) \|\| 0 \}\)/.test(src), 'gen-sungrow.js: a retencao vem de SCADA_RETEM_DIAS');
+    const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'sungrow.yml'), 'utf8').replace(/\r\n/g, '\n');
+    const passo = wf.slice(wf.indexOf('      - name: Gerar sg_*.json'), wf.indexOf('run: node scripts/gen-sungrow.js'));
+    ok(/\n          SCADA_RETEM_DIAS: '7'\n/.test(passo), 'sungrow.yml: o passo Gerar liga a retencao de 7 dias'); }
+
+  /* custo-saida-pipeline (15/12/2026): o gen-irradiancia (16 rodadas/dia) e o gen-scada listavam o scada-raw inteiro TRES vezes por rodada (~5 MB de
+     resposta cada); agora uma listagem, guardada, alimenta as tres buscas. Plantio: uma das buscas voltando a listar reprova */
+  console.log('14. uma listagem do scada-raw por rodada no gen-irradiancia e no gen-scada');
+  { const trecho = (src, de, ate) => { const i = src.indexOf(de), j = src.indexOf(ate, i + 1); return i >= 0 && j > i ? src.slice(i, j) : ''; };
+    const conta = (t, re) => (t.match(re) || []).length;
+    const julga = (irr, sc) => {
+      const fi = trecho(irr, 'async function fontesDoContainer', 'async function fonteUnica');
+      const fs2 = trecho(sc, 'const cont = svc.getContainerClient(RAW_CONTAINER);', 'DB_CONTAINER');
+      return fi.length > 0 && conta(fi, /listBlobsFlat\(/g) === 1 && conta(fi, /for \(const b of lista\) \{/g) === 3
+        && fs2.length > 0 && conta(fs2, /listBlobsFlat\(/g) === 1 && conta(fs2, /for \(const b of lista\) \{/g) === 3;
+    };
+    const irr = fs.readFileSync(path.join(__dirname, 'gen-irradiancia.js'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, 'gen-scada.js'), 'utf8');
+    ok(julga(irr, sc), 'gen-irradiancia e gen-scada: uma listagem do scada-raw, tres buscas sobre ela');
+    ok(!julga(irr.replace('for (const b of lista) {', 'for await (const b of c.listBlobsFlat()) {'), sc), 'plantio "o gen-irradiancia lista de novo" reprova');
+    ok(!julga(irr, sc.replace('for (const b of lista) {', 'for await (const b of cont.listBlobsFlat()) {')), 'plantio "o gen-scada lista de novo" reprova'); }
 
   console.log('\n' + (falhas ? 'REPROVADO: ' + falhas + ' de ' + casos : 'APROVADO: ' + casos + ' de ' + casos));
   process.exit(falhas ? 1 : 0);

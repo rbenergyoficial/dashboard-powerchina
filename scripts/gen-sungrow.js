@@ -66,7 +66,10 @@ const C = require('./lib-sungrow-cofre.js');
 /* custo-sungrow (24/10/2026): os exports do SCADA que a identificacao le (os K_EXPORTS mais novos de cada usina, ~201 MB por rodada,
    medido em 24/10) nao mudam depois de gravados e o export parou em 14/10: a copia em disco da execucao anterior vale (lib-cache-blob,
    etag, tamanho e MD5 da listagem). So o export novo, ou o da busca funda, vem pela rede. Sem CACHE_BLOB_DIR nada muda */
-const CACHE_SC = require('./lib-cache-blob').abre(SCADA_RAW);
+/* custo-saida-pipeline (15/12/2026): a copia do export usado nos ultimos SCADA_RETEM_DIAS dias fica no disco mesmo quando a rodada nao o le.
+   A busca funda da primeira rodada do dia com zips novos le 154 a 231 exports antigos (~1 GB), a rodada seguinte nao, e a poda os apagava:
+   na manha seguinte (06, 08, 14 e 15/12/2026) vinham de novo pela rede. Sem a variavel, a poda e a de antes */
+const CACHE_SC = require('./lib-cache-blob').abre(SCADA_RAW, undefined, { retemDias: Number(process.env.SCADA_RETEM_DIAS) || 0 });
 const FONTE = process.env.FONTE || 'raw';
 const COFRE = process.env.COFRE || C.COFRE;
 if (!['raw', 'cofre', 'uniao'].includes(FONTE)) throw new Error('FONTE "' + FONTE + '" desconhecida (raw, cofre ou uniao)');

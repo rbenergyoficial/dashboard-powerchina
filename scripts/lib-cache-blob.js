@@ -21,6 +21,12 @@
  *   for await (const b of cont.listBlobsFlat()) ... buf = await cache.baixa(cont, b);
  *   cache.poda();      // depois de ler tudo: apaga do disco o que esta execucao nao usou
  *   cache.resumo();    // uma linha no log: quantos da copia, quantos da rede, quantos MB
+ *
+ * 💰 custo-saida-pipeline (15/12/2026): `abre(container, dir, { retemDias: N })` faz a poda POUPAR o que foi usado nos ultimos N dias
+ * (o dia BRT do ultimo uso vai na marca, campo `usado`, regravado so quando o dia muda: a chave do cache, que e o hash das marcas, muda no
+ * maximo uma vez por dia por arquivo). Medido em 14 e 15/12/2026: na primeira rodada do dia com zips novos, a busca funda do gen-sungrow le
+ * 154 a 231 exports antigos do SCADA (975 a 1.236 MB), a rodada seguinte nao os le e a poda os apaga; na manha seguinte vinham de novo pela
+ * rede. Os exports nao mudam desde 15/10 (a copia so vale com etag, tamanho e MD5 da listagem, como sempre). Sem a opcao (N = 0), nada muda.
  */
 const fs = require('fs');
 const path = require('path');
@@ -45,11 +51,16 @@ function md5DaListagem(p) {
   return Buffer.from(p.contentMD5).toString('base64');
 }
 
-function abre(container, dir) {
+// o dia BRT (UTC-3) de um instante: a marca de uso e por dia, para nao mudar a chave do cache a cada rodada
+const diaBRT = (ms) => new Date(ms - 3 * 3600e3).toISOString().slice(0, 10);
+
+function abre(container, dir, opcoes) {
   const raiz = dir === undefined ? process.env.CACHE_BLOB_DIR : dir;
   const base = raiz ? path.join(raiz, container) : null;
   if (base) fs.mkdirSync(base, { recursive: true });
-  const est = { daCopia: 0, daRede: 0, bytesCopia: 0, bytesRede: 0, invalidas: 0, ilegiveis: 0, semGravar: 0, podados: 0 };
+  const retemDias = Math.max(0, Math.floor(Number(opcoes && opcoes.retemDias)) || 0);
+  const hoje = diaBRT(Date.now());
+  const est = { daCopia: 0, daRede: 0, bytesCopia: 0, bytesRede: 0, invalidas: 0, ilegiveis: 0, semGravar: 0, podados: 0, retidos: 0 };
   const usados = new Set();
 
   function daCopia(item) {
@@ -64,6 +75,8 @@ function abre(container, dir) {
     if (buf.length !== p.contentLength) { est.invalidas++; return null; }
     const md5 = md5DaListagem(p);
     if (md5 && crypto.createHash('md5').update(buf).digest('base64') !== md5) { est.invalidas++; return null; }
+    // com retencao, o dia do ultimo uso vai na marca (so quando muda); falhar aqui so encurta a vida da copia
+    if (retemDias && meta.usado !== hoje) { try { fs.writeFileSync(f + '.meta', JSON.stringify(Object.assign({}, meta, { usado: hoje }))); } catch (e) { } }
     return buf;
   }
 
@@ -73,7 +86,7 @@ function abre(container, dir) {
       // dado primeiro, meta por ultimo: copia sem meta nao vale, entao uma gravacao interrompida so custa um download
       fs.writeFileSync(f + '.tmp', buf);
       fs.renameSync(f + '.tmp', f);
-      fs.writeFileSync(f + '.meta', JSON.stringify({ etag: etagNu(etag), bytes: buf.length }));
+      fs.writeFileSync(f + '.meta', JSON.stringify(Object.assign({ etag: etagNu(etag), bytes: buf.length }, retemDias ? { usado: hoje } : {})));
     } catch (e) { est.semGravar++; }
   }
 
@@ -91,11 +104,22 @@ function abre(container, dir) {
     return buf;
   }
 
+  // retido = copia valida (dado e marca) cujo ultimo uso foi ha no maximo `retemDias` dias; o resto que esta rodada nao usou sai
+  function retido(raizArq) {
+    if (!retemDias) return false;
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(base, raizArq + '.meta'), 'utf8'));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(m.usado)) || !fs.existsSync(path.join(base, raizArq))) return false;
+      return (Date.parse(hoje + 'T00:00:00Z') - Date.parse(m.usado + 'T00:00:00Z')) / 864e5 <= retemDias;
+    } catch (e) { return false; }
+  }
   function poda() {
     if (!base) return;
+    const vistos = new Set();
     for (const f of fs.readdirSync(base)) {
       const raizArq = f.replace(/\.(meta|tmp)$/, '');
       if (usados.has(raizArq)) continue;
+      if (!/\.tmp$/.test(f) && retido(raizArq)) { if (!vistos.has(raizArq)) { vistos.add(raizArq); est.retidos++; } continue; }
       try { fs.unlinkSync(path.join(base, f)); if (f === raizArq) est.podados++; } catch (e) { /* proxima execucao tenta de novo */ }
     }
   }
@@ -108,6 +132,7 @@ function abre(container, dir) {
         + (est.ilegiveis ? ' · ' + est.ilegiveis + ' ilegivel(is)' : '')
         + (est.semGravar ? ' · ' + est.semGravar + ' sem gravar' : '')
         + (est.podados ? ' · ' + est.podados + ' podado(s)' : '')
+        + (est.retidos ? ' · ' + est.retidos + ' retido(s) por ate ' + retemDias + ' dia(s)' : '')
       : 'desligado (sem CACHE_BLOB_DIR) · ' + est.daRede + ' da rede (' + mb(est.bytesRede) + ' MB)'));
     return { ...est };
   }
