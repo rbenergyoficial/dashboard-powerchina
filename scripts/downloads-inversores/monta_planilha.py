@@ -197,6 +197,14 @@ TR = {
     "Condição do inversor = agrupamento da descrição da falha por palavra-chave. Mauriti 1 aparece como M10 na planilha de campo. \"Fusível entra no saldo\" segue o critério da origem (item {0} em diante).":
         ("Inverter condition = failure description grouped by keyword. Mauriti 1 appears as M10 in the field sheet. \"Counts in fuse balance\" follows the source rule (item {0} onwards).",
          "逆变器状况 = 按关键词归类的故障描述。现场表格中 Mauriti 1 记为 M10。“计入熔断器余额”遵循源表规则（序号 {0} 及以后）。"),
+    "Responsável pelo serviço": ("Responsible for the service", "服务责任方"),
+    "EPC": ("EPC", "EPC"), "O&M Intrepid": ("Intrepid O&M", "Intrepid 运维"),
+    "Responsável pelo serviço = EPC nas trocas até {0}; O&M Intrepid a partir de {1} (data da substituição).":
+        ("Responsible for the service = EPC for replacements up to {0}; Intrepid O&M from {1} (replacement date).",
+         "服务责任方 = {0} 及以前的更换为 EPC；自 {1} 起为 Intrepid 运维（以更换日期为准）。"),
+    "Mauriti 1 aparece como M10 na planilha de campo. \"Fusível entra no saldo\" segue o critério da origem (item {0} em diante).":
+        ("Mauriti 1 appears as M10 in the field sheet. \"Counts in fuse balance\" follows the source rule (item {0} onwards).",
+         "现场表格中 Mauriti 1 记为 M10。“计入熔断器余额”遵循源表规则（序号 {0} 及以后）。"),
     "A descrição da falha e a observação dos movimentos são o texto livre da origem: saem em inglês quando a origem traz a versão em inglês e, nos demais casos, como foram lançados.":
         ("The failure description and the movement notes are the source's free text: they appear in English when the source has the English version and, otherwise, as entered.",
          "故障描述与库存变动备注为源表自由文本：源表有英文版本时显示英文，否则按原始录入显示。"),
@@ -280,6 +288,9 @@ LANGS = ("pt", "en", "zh")
 BASE_NOME = "Inversores_Fusiveis_Mauriti"   # sem o "_e_" (humano, 19/11/2026)
 SUF = {"pt": "", "en": "_EN", "zh": "_ZH"}
 ITEM_INI_SALDO = 166      # critério da origem: o saldo de fusíveis desconta o consumo a partir do item 166
+# responsável pelo serviço de cada troca (humano, 21/12/2026: "por data de corte", "18/08/2026"): a origem não registra quem fez a troca;
+# pela data da substituição, até 17/08/2026 a EPC, a partir de 18/08/2026 a O&M Intrepid
+CORTE_OM = dt.date(2026, 8, 18)
 INVERSORES = 1155         # placa do parque
 FUS_POR_INV = 3           # LST-5402: 66 fusíveis / 22 seccionadoras; LST-5401: 33 / 11
 RESERVA_FUS = 40          # LST-5405 rev 10, item 12 (saiu dos cartões em 20/12/2026; fica na aba Estoque e na tabela do HTML)
@@ -447,6 +458,8 @@ for s in sorted(BS["substituicoes"], key=lambda x: x["item"]):
     assert len(o["fases"]) == q and set(o["fases"]) <= {"L1", "L2", "L3"}, (o["item"], r[12], q)
     assert 1 <= o["u"] <= 9 and 1 <= o["ts"] <= 8 and 1 <= o["inv"] <= 22, (o["item"], r[1], r[2], r[3])
     o["cond"] = condicao(o["desc"])
+    _d = o["data_sub"] or o["data"]
+    o["resp"] = None if _d is None else ("O&M Intrepid" if _d >= CORTE_OM else "EPC")
     o["codk"] = o["cod"] if o["cod"] is not None else "Sem código"
     o["dref"] = o["data"] or o["data_sub"]
     o["mes"] = dt.date(o["dref"].year, o["dref"].month, 1) if o["dref"] else None
@@ -803,7 +816,7 @@ def monta_xlsx(lg):
 
     # ============================================================ Falhas e substituições
     cols = ["Item", "Mês", "Data da falha", "Data da substituição", "Usina", "Eletrocentro", "Inversor", "Código de falha",
-            "Origem do código", "Falha", "Descrição da falha", "Condição do inversor", "Série retirado", "Série instalado",
+            "Origem do código", "Falha", "Descrição da falha", "Responsável pelo serviço", "Série retirado", "Série instalado",
             "Instalado (novo ou reparado)", "Comissionado", "Fusíveis danificados", "Fases atuadas", "L1", "L2", "L3",
             "Fusível entra no saldo", "Troca na posição", "Chamado Sungrow", "RNC"]
     L.topo(FA, t("Falhas e substituições de inversores"), t("Linha destacada = fusível danificado. Use o filtro do cabeçalho."), len(cols))
@@ -815,7 +828,7 @@ def monta_xlsx(lg):
     for o in ocorr:
         L.linha(FA, lin, [o["item"], o["mes"], o["data"], o["data_sub"], "Mauriti %d" % o["u"], "TS%d" % o["ts"],
                           "INV%02d" % o["inv"], o["codk"] if o["codk"] != "Sem código" else t("Sem código"),
-                          t(o["origem"]) if o["origem"] else None, nome_falha(o, lg), desc_falha(o, lg), t(o["cond"]),
+                          t(o["origem"]) if o["origem"] else None, nome_falha(o, lg), desc_falha(o, lg), t(o["resp"]) if o["resp"] else None,
                           o["sn_ret"], o["sn_inst"], t(o["tipo"]), t(o["comiss"]) if o["comiss"] else None, o["qtd"],
                           " / ".join(o["fases"]) or None, int("L1" in o["fases"]), int("L2" in o["fases"]),
                           int("L3" in o["fases"]), (t("Sim") if o["item"] >= ITEM_INI_SALDO else t("Não")) if o["qtd"] else None,
@@ -827,7 +840,8 @@ def monta_xlsx(lg):
             [Fx("=SUM(Q%d:Q%d)" % (D0, FA_FIM), T_FUS), None, Fx("=SUM(S%d:S%d)" % (D0, FA_FIM), FASE["L1"]),
              Fx("=SUM(T%d:T%d)" % (D0, FA_FIM), FASE["L2"]), Fx("=SUM(U%d:U%d)" % (D0, FA_FIM), FASE["L3"])] + [None] * 4,
             neg=True, fill=CLARO)
-    FA.cell(lin + 2, 1, t("Condição do inversor = agrupamento da descrição da falha por palavra-chave. Mauriti 1 aparece como M10 na planilha de campo. \"Fusível entra no saldo\" segue o critério da origem (item {0} em diante).", ITEM_INI_SALDO)).font = fonte(9, TINTA2)
+    FA.cell(lin + 2, 1, t("Responsável pelo serviço = EPC nas trocas até {0}; O&M Intrepid a partir de {1} (data da substituição).", data_txt(CORTE_OM - dt.timedelta(days=1), lg), data_txt(CORTE_OM, lg)) + " " +
+            t("Mauriti 1 aparece como M10 na planilha de campo. \"Fusível entra no saldo\" segue o critério da origem (item {0} em diante).", ITEM_INI_SALDO)).font = fonte(9, TINTA2)
     if lg != "pt":
         FA.cell(lin + 3, 1, t("A descrição da falha e a observação dos movimentos são o texto livre da origem: saem em inglês quando a origem traz a versão em inglês e, nos demais casos, como foram lançados.")).font = fonte(9, TINTA2)
     larguras(FA, [6, 9, 12, 13, 11, 11, 9, 9, 11, 26, 34, 18, 15, 15, 12, 12, 10, 12, 5, 5, 5, 10, 16, 16, 26])
@@ -906,44 +920,54 @@ def monta_xlsx(lg):
     larguras(P, [MARGEM_P] + [CW] * NC + [2.4] + [CW] * NC + [2.2])
     L.topo(P, t("Falhas, substituições e estoque de inversores e fusíveis"), None, DIR1, c0=ESQ0)
 
-    # --- indicadores: dois grupos de quatro números, separados por filete; sem caixa, sem cor de enfeite
-    grupos, fmt = indicadores(lg)
+    # --- indicadores: o mesmo cabeçalho do HTML (humano, 21/12/2026: "quero que esse cabeçalho do painel da planilha seja igual ao do html").
+    #     Dois cartões com moldura fina: o nome do grupo sublinhado e os números da faixa curta (rótulo, número, nota), separados por
+    #     filete; a garantia vira o sexto número de Inversores, como no HTML. Inversores ocupa B..M (6 × 2 colunas; a do vão, L, fica dentro
+    #     do sexto), Fusíveis O..V (4 × 2), com N de vão; a proporção é a do HTML (6 : 4)
+    grupos = indicadores_curtos(lg)
     FXS = [[INVERSORES, Fx("=%sG%d" % (FQ, FA_FIM + 1), T_SUB),
             Fx('=COUNTIFS(%s,">="&(DATE(%d,%d,%d)-30))' % (rng("Data da substituição"), REF.year, REF.month, REF.day), U30),
-            Fx("=%sB%d" % (EQ, R6), N_NOVO_D), Fx("=%sB%d" % (EQ, R7), N_REP_D)],
+            Fx("=%sB%d" % (EQ, R6), N_NOVO_D), Fx("=%sB%d" % (EQ, R7), N_REP_D)] + ([GAR["livres"]] if GAR else []),
            [Fx("=%sK%d" % (EQ, F_INST), INVERSORES * FUS_POR_INV), Fx("=%sK%d" % (EQ, F_DAN), T_FUS), Fx("=%sK%d" % (EQ, F_REC), T_REC),
             Fx("=%sK%d" % (EQ, F_SAL), T_REC - T_CONS)]]
     assert [[i[1] for i in g[1]] for g in grupos] == [[x if not isinstance(x, Fx) else x.v for x in l] for l in FXS]
     GI = H0 + 1
+    P.row_dimensions[H0 - 1].height, P.row_dimensions[H0].height = 6, 10
+    CAIXAS = [(ESQ0, DIR0), (DIR0 + 2, DIR1)]          # B..M e O..V
+
+    def risca(r, c, **lados):
+        b = P.cell(r, c).border
+        P.cell(r, c).border = Border(left=lados.get("left", b.left), right=lados.get("right", b.right),
+                                     top=lados.get("top", b.top), bottom=lados.get("bottom", b.bottom))
+
     for g, (nome_g, itens) in enumerate(grupos):
-        c0 = ESQ0 if g == 0 else DIR0
+        c0, c1 = CAIXAS[g]
+        nc = c1 - c0 + 1
+        for r in range(GI, GI + 5):                    # moldura
+            risca(r, c0, left=LIN)
+            risca(r, c1, right=LIN)
+        for cc in range(c0, c1 + 1):
+            risca(GI, cc, top=LIN, bottom=LIN)          # o filete de baixo do nome do grupo
+            risca(GI + 4, cc, bottom=LIN)
+        P.merge_cells(start_row=GI, start_column=c0, end_row=GI, end_column=c1)
         x = P.cell(GI, c0, nome_g.upper())
-        x.font = fonte(9, MARINHO, True)
-        for cc in range(c0, c0 + NC):
-            P.cell(GI, cc).border = Border(bottom=Side(style="thin", color=MARINHO))
-        # cada grupo reparte as suas 10 colunas: 5 cartões = 2 colunas cada; 4 cartões (Fusíveis, sem a reserva) = 3, 2, 3, 2
-        sobra = NC % len(itens)
-        larg = [NC // len(itens) + (1 if sobra and j in {round(i * len(itens) / sobra) for i in range(sobra)} else 0) for j in range(len(itens))]
-        assert sum(larg) == NC
+        x.font, x.alignment = fonte(9, MARINHO, True), Alignment(horizontal="left", vertical="center", indent=1)
+        sobra = nc % len(itens)
+        larg = [nc // len(itens) + (1 if sobra and j in {round(i * len(itens) / sobra) for i in range(sobra)} else 0) for j in range(len(itens))]
+        assert sum(larg) == nc
         for k, (rot, v, ctx, cor) in enumerate(itens):
             cc = c0 + sum(larg[:k])
-            for r in (GI + 1, GI + 2, GI + 3):
+            for r, va in ((GI + 1, "bottom"), (GI + 2, "center"), (GI + 3, "top")):
                 P.merge_cells(start_row=r, start_column=cc, end_row=r, end_column=cc + larg[k] - 1)
                 if k:
-                    P.cell(r, cc).border = Border(left=Side(style="thin", color=BORDA_C))
-                P.cell(r, cc).alignment = Alignment(horizontal="left", vertical="center", indent=1 if k else 0, wrap_text=True)
+                    risca(r, cc, left=LIN)
+                P.cell(r, cc).alignment = Alignment(horizontal="left", vertical=va, indent=1, wrap_text=True)
             P.cell(GI + 1, cc, rot).font = fonte(9, TINTA2)
             n = L.poe(P, GI + 2, cc, FXS[g][k])
             n.font, n.number_format = fonte(20, cor or MARINHO, True), "#,##0"
             P.cell(GI + 3, cc, ctx).font = fonte(8.5, cor or TINTA2)
-    P.row_dimensions[GI].height, P.row_dimensions[GI + 1].height = 18, 26
-    P.row_dimensions[GI + 2].height, P.row_dimensions[GI + 3].height = 30, 26
-    if GAR:   # inversores-relatorio-garantia
-        P.merge_cells(start_row=GI + 4, start_column=ESQ0, end_row=GI + 4, end_column=ESQ1)
-        x = P.cell(GI + 4, ESQ0, t("Disponíveis para troca em garantia: {0} de {1} ({2}, chegada {3}; {4} já instaladas)",
-                                fmt_n(GAR["livres"], lg), fmt_n(GAR["total"], lg), GAR["versao"], data_txt(GAR["chegada"], lg), fmt_n(GAR["inst"], lg)))
-        x.font, x.alignment = fonte(9, MARINHO, True), Alignment(horizontal="left", vertical="center")
-        P.row_dimensions[GI + 4].height = 20
+    P.row_dimensions[GI].height, P.row_dimensions[GI + 1].height = 26, 22
+    P.row_dimensions[GI + 2].height, P.row_dimensions[GI + 3].height, P.row_dimensions[GI + 4].height = 30, 28, 6
 
     def secao(r, c0, c1, titulo):
         x = P.cell(r, c0, titulo)
@@ -1016,9 +1040,8 @@ def monta_xlsx(lg):
                  Fx('=COUNTIFS(%s,"Mauriti %d",%s,">0")' % (rng("Usina"), u, rng("Fusíveis danificados")), no)] for u, ns, nf, no in POR_USINA])
     U_INI, U_FIM = RB + 1, RB + 9
     cC = bloco(RB, DIR0, [(t("Condição do inversor"), 4), (t("Ocorrências"), 2), (t("Fusíveis danificados"), 2)],
-               [[t(cd), (lambda r: Fx('=COUNTIFS(%s,%s%d)' % (rng("Condição do inversor"), get_column_letter(DIR0), r), CCNT[CONDS[r - RB - 1]])),
-                 (lambda r: Fx('=SUMIFS(%s,%s,%s%d)' % (rng("Fusíveis danificados"), rng("Condição do inversor"), get_column_letter(DIR0), r),
-                               sum(o["qtd"] for o in ocorr if o["cond"] == CONDS[r - RB - 1])))] for cd in CONDS])
+               # a coluna "Condição do inversor" saiu da aba de falhas (humano, 21/12/2026): a base do gráfico leva os números do gerador
+               [[t(cd), CCNT[cd], sum(o["qtd"] for o in ocorr if o["cond"] == cd)] for cd in CONDS])
     CO_INI, CO_FIM = RB + 1, RB + len(CONDS)
     # bloco C · fase (esquerda) e estoque de inversores (direita)
     RC = RB + max(9, len(CONDS)) + 3
@@ -1134,7 +1157,7 @@ def monta_xlsx(lg):
         celulas(T_REP + 1 + k, [(v[0]["pos"], 3), ("Mauriti %d" % v[0]["u"], 3), (len(v), 2), (d0, 3), (d1, 3),
                                 ((d1 - d0).days if d0 and d1 else None, 2), (" · ".join(str(x["item"]) for x in v), 3),
                                 (sum(x["qtd"] for x in v), 2)])
-    P.freeze_panes = "A%d" % H0
+    # sem painel congelado no Painel: a linha do congelamento cortava o cabeçalho, que no HTML rola com a página (21/12/2026)
     # impressão: uma folha para o alto (indicadores, mês e usinas), outra para falhas e fusíveis, outra para as posições e a base
     for r in (S_FAL - 1, S_REP - 1, BASE - 3):
         P.row_breaks.append(Break(id=r))
@@ -1541,13 +1564,13 @@ def monta_html(lg, para_pdf=False):
          t("Fusíveis danificados"), t("Série instalado hoje")], rep, nums=(2, 5, 7), longos=(6,)) + "</div>"))
     ordem = sorted(ocorr, key=lambda x: -x["item"])
     linhas = [[x["item"], data_txt(x["data"], lg), data_txt(x["data_sub"], lg), "Mauriti %d" % x["u"], "TS%d" % x["ts"], "INV%02d" % x["inv"],
-               x["codk"] if x["codk"] != "Sem código" else t("Sem código"), nome_falha(x, lg) or "", desc_falha(x, lg) or "", t(x["cond"]),
+               x["codk"] if x["codk"] != "Sem código" else t("Sem código"), nome_falha(x, lg) or "", desc_falha(x, lg) or "", t(x["resp"]) if x["resp"] else "",
                t(x["tipo"]) if x["tipo"] else "", x["qtd"] or "", " / ".join(x["fases"]), x["sn_ret"] or "", x["sn_inst"] or "", x["chamado"] or ""]
               for x in ordem]
     o.append(sec(t("Falhas e substituições"), '<details><summary>%s</summary><div class="tb alta">%s</div></details>' % (
         e(t("Mostrar as {0} substituições", T_SUB)),
         tabela([t("Item"), t("Data da falha"), t("Data da substituição"), t("Usina"), t("Eletrocentro"), t("Inversor"), t("Código de falha"),
-                t("Falha"), t("Descrição da falha"), t("Condição do inversor"), t("Instalado (novo ou reparado)"), t("Fusíveis danificados"),
+                t("Falha"), t("Descrição da falha"), t("Responsável pelo serviço"), t("Instalado (novo ou reparado)"), t("Fusíveis danificados"),
                 t("Fases atuadas"), t("Série retirado"), t("Série instalado"), t("Chamado Sungrow")], linhas, nums=(0, 11), longos=(7, 8, 9, 15),
                cls=["f" if x["qtd"] else "" for x in ordem]))))
     inv = []
@@ -1580,6 +1603,7 @@ def monta_html(lg, para_pdf=False):
              + sec(t("Fusível NH do inversor"), '<div class="tb">' + espec + "</div>") + "</div>")
     o.append('<div class="g2">' + sec(t("Fusíveis"), '<div class="tb">' + indic + "</div>") + sec(t("Movimentos de estoque"), '<div class="tb">' + movs + "</div>") + "</div>")
     o.append('<p class="nota">%s</p>' % e(t("Notas: tipo de falha = código e nome do manual Sungrow registrados na origem (\"sem código\" = a origem não registrou). Condição = agrupamento da descrição por palavra-chave. Mês = mês da falha. Fusível: Bussmann 400NHG2S-900-H, NH 2, 400 A, 900 V, um por fase em cada inversor (Sungrow LST-5401 e LST-5402); reserva recomendada de 40 (LST-5405).")))
+    o.append('<p class="nota">%s</p>' % e(t("Responsável pelo serviço = EPC nas trocas até {0}; O&M Intrepid a partir de {1} (data da substituição).", data_txt(CORTE_OM - dt.timedelta(days=1), lg), data_txt(CORTE_OM, lg))))
     if lg != "pt":
         o.append('<p class="nota">%s</p>' % e(t("A descrição da falha e a observação dos movimentos são o texto livre da origem: saem em inglês quando a origem traz a versão em inglês e, nos demais casos, como foram lançados.")))
     o.append('<footer class="rodape">%s</footer></main></body></html>\n' % e(t("Intrepid Participações S.A. — Complexo Fotovoltaico Mauriti")))
