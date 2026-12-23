@@ -161,6 +161,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/ensaio-ref-conjunto.js
 
+      # a geracao ZERADA do conjunto pelo medidor (PROMOVER corte-geracao-zerada): regra, plantios e a fiacao nos cinco geradores. Sem rede.
+      - name: Ensaio · a geracao zerada do conjunto (regra)
+        id: gerconj_regra
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-ger-conjunto.js
+
       # a JANELA COMUM entre os dois arquivos do operador e o dia completo sem limitacao (PROMOVER janela-restricao): a regra da lib, os
       # plantios, a fiacao no gerador, no aviso e aqui, e o aviso executado com o dado e o alerta forjados. Sem rede.
       - name: Ensaio · a janela comum do conjunto (regra)
@@ -172,7 +178,7 @@ jobs:
       # o executivo, todas as de cima menos as quatro da irradiancia e a do PR. Os ensaios de produto ficam presos ao gerador que julgam.
       - name: Gerar benchmark_ne.json (corte do NE, solar e eolico)
         id: gen_bench
-        if: ${{ !cancelled() && steps.refconj_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -183,7 +189,7 @@ jobs:
 
       - name: Gerar executivo.json
         id: gen_exec
-        if: ${{ !cancelled() && steps.r_aovivo.outcome == 'success' && steps.r_tol_rateio.outcome == 'success' && steps.r_disp_decl.outcome == 'success' && steps.r_manchete_rem.outcome == 'success' && steps.r_manchete_noite.outcome == 'success' && steps.r_hist_proj.outcome == 'success' && steps.r_fontes_exec.outcome == 'success' && steps.refconj_regra.outcome == 'success' && steps.jc_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.r_aovivo.outcome == 'success' && steps.r_tol_rateio.outcome == 'success' && steps.r_disp_decl.outcome == 'success' && steps.r_manchete_rem.outcome == 'success' && steps.r_manchete_noite.outcome == 'success' && steps.r_hist_proj.outcome == 'success' && steps.r_fontes_exec.outcome == 'success' && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' && steps.jc_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -335,6 +341,13 @@ jobs:
           DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado: a SAS de leitura (revogavel), nao o OIDC que grava
         run: node scripts/ensaio-ref-conjunto.js --produto
 
+      # ... e a lista da geracao pelo medidor: cada item contra o cru do operador, e o benchmark aplicando a mesma lista
+      - name: Ensaio · a geracao zerada do conjunto (produto)
+        if: ${{ !cancelled() && steps.gen_exec.outcome == 'success' && steps.gen_bench.outcome == 'success' }}
+        env:
+          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado: a SAS de leitura (revogavel), nao o OIDC que grava
+        run: node scripts/ensaio-ger-conjunto.js --produto
+
       # o NOME da grandeza nas tres linguas (lib-irr-rotulo, que o gen-irradiancia chama antes de gravar): a REGRA, em casos forjados.
       # Aqui, logo antes da irradiancia, e nao no topo: so ela usa a lib, e daqui para baixo todo passo tem `if` proprio.
       - name: Ensaio · o nome da grandeza nas tres linguas (regra)
@@ -407,7 +420,7 @@ jobs:
       # libs dele (lib-pr, lib-ref-conjunto): o arquivo acumula, e regra quebrada ficaria nos dias publicados.
       - name: Gerar pr.json (Performance Ratio no 230 kV)
         id: gen_pr
-        if: ${{ !cancelled() && steps.pr_regra.outcome == 'success' && steps.refconj_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.pr_regra.outcome == 'success' && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

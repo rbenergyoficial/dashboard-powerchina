@@ -114,6 +114,12 @@ const num = s => (s === '' || s == null) ? null : Number(s);
   let bench = null;
   try { bench = await getJSON(BASE + 'benchmark_ne.json'); }
   catch (e) { console.log('benchmark_ne.json indisponivel (' + e.message + ')'); }
+  // a geracao ZERADA do conjunto, pelo medidor (PROMOVER corte-geracao-zerada): sem isto o gemeo subtrai zero do potencial nesses
+  // patamares. A lista e a do executivo; so o 404 e ausencia.
+  let exe = null;
+  try { exe = await getJSON(BASE + 'executivo.json'); } catch (e) { if (!/^HTTP 404 /.test(String(e.message))) throw e; }
+  const nGer = require('./lib-ger-conjunto.js').aplica(restRaw.consolidado, exe && exe.ger_conjunto_pelo_medidor);
+  if (nGer) console.log('conjunto: ' + nGer + ' patamar(es) com a geracao pelo medidor, pela lista do executivo');
   const verdade = {};
   for (const x of ((bench || {}).serie || [])) {
     if (x.fonte === 'solar' && !x.nosso_ref_suspeita && x.nosso_cortado_gwh_maior_zero != null)

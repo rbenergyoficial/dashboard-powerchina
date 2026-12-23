@@ -92,6 +92,9 @@ const diasEntre = (a, b) => { const o = []; for (let t = Date.parse(a + 'T00:00:
      01/10 fica 36,09 MWh abaixo do corte do executivo. So troca onde o cru ainda traz o defeito (lib-ref-conjunto). */
   const nLista = require('./lib-ref-conjunto.js').aplicaLista(ons.consolidado, exe && exe.ref_conjunto_pela_soma);
   if (nLista) console.log('conjunto: ' + nLista + ' patamar(es) com o gref pela soma das usinas, pela lista do executivo');
+  /* e a geracao ZERADA do conjunto, pelo medidor (PROMOVER corte-geracao-zerada): DEPOIS da troca do gref, que julga o `ger` cru */
+  const nGer = require('./lib-ger-conjunto.js').aplica(ons.consolidado, exe && exe.ger_conjunto_pelo_medidor);
+  if (nGer) console.log('conjunto: ' + nGer + ' patamar(es) com a geracao pelo medidor, pela lista do executivo');
   /* PROMOVER irr-travada: dia com leitura de irradiancia TRAVADA retirada (declarado pela solarimetria em
      `leituras_travadas`) e refeito, mesmo fora dos ultimos REFAZ_DIAS — o PR publicado dele saiu com a irradiacao errada
      (23/09/2026: 79,92 % com a manha do M5 a 0,26 W/m2). Sem o campo (solarimetria antiga), nada muda. */

@@ -40,6 +40,11 @@ jobs:
       - name: Ensaio do mes corrente do ONS (formato do fluxo, ausencia x defeito, virada)
         id: ensaio_mes
         run: node scripts/ensaio-ons-mes-corrente.js
+      # a geracao zerada pelo medidor (PROMOVER corte-geracao-zerada) entra nos KPIs e no gemeo pela lista do executivo: a regra dela, sem rede
+      - name: Ensaio · a geracao zerada do conjunto (regra)
+        id: gerconj_regra
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-ger-conjunto.js
       - name: Consolidar ONS restricao + irradiancia
         id: consolidado
         if: ${{ !cancelled() }}
@@ -66,7 +71,7 @@ jobs:
 
       - name: Corte por gemeo de irradiancia (set/25 em diante)
         id: gen_gemeo
-        if: ${{ !cancelled() && steps.consolidado.outcome == 'success' && steps.gemeo_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.consolidado.outcome == 'success' && steps.gemeo_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

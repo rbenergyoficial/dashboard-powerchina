@@ -456,7 +456,7 @@ const le = (n) => fs.readFileSync(path.join(__dirname, n), 'utf8').replace(/\r\n
 const OUTROS = [
   { arq: 'gen-pr.js', fio: 'aplicaLista(ons.consolidado, exe && exe.ref_conjunto_pela_soma)', antes: 'L.impedidaMeias(ons.consolidado)' },
   { arq: 'gen-benchmark-ons.js', fio: 'RC.somaDaLista(LISTA,', antes: 'const perda = Math.max(0, (gref - ger) * H);',
-    tambem: "RC.mapaDaLista((await getJSON(BASE_LEITURA + 'executivo.json')).ref_conjunto_pela_soma)" },
+    tambem: "LISTA = RC.mapaDaLista(EXE.ref_conjunto_pela_soma);" },
 ];
 const fio2 = (s, o) => {
   const e = [], i = s.indexOf(o.fio), j = s.indexOf(o.antes);
@@ -541,6 +541,11 @@ function julgaProduto(E, B, lib) {
   // o CSV na nova — os dois divergem por definicao enquanto a retencao durar; quem vigia o dia retido e o julgaRetidos
   (E.ref_dias_retidos || []).forEach((x) => { const m = String(x.dia).slice(0, 7);
     if (!foraMes.has(m)) { foraMes.add(m); avisos.push(m + ': mes com dia retido (' + x.dia + '), fora da comparacao mensal'); } });
+  // a geracao zerada pelo medidor (PROMOVER corte-geracao-zerada): o benchmark que ainda leu a lista de OUTRA rodada tem o corte do
+  // mes sem a troca — o mes fica fora ate a rodada seguinte. Quem reprova o benchmark que leu e nao aplicou e o ensaio-ger-conjunto.
+  { const lg = new Set(B.ger_conjunto_pelo_medidor_lida || []), le = new Set((E.ger_conjunto_pelo_medidor || []).map((x) => String(x.ts)));
+    for (const ts of new Set([...lg, ...le])) { const m = ts.slice(0, 7);
+      if (lg.has(ts) !== le.has(ts) && !foraMes.has(m)) { foraMes.add(m); avisos.push(m + ': o benchmark leu a lista da geracao pelo medidor de outra rodada'); } } }
   for (const ts of doExec) {
     const mes = ts.slice(0, 7);
     if (ap.includes(ts)) continue;

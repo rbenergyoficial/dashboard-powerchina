@@ -104,6 +104,12 @@ const H = 0.5;           // duração do intervalo ONS (30 min)
 
 async function gerarKpis(rows) {
   if (!rows.length) { console.warn('ons_kpis.json — sem dados, pulado.'); return; }
+  // a geracao ZERADA do conjunto, pelo medidor (PROMOVER corte-geracao-zerada), pela lista do executivo. Em COPIA: o
+  // ons_restricao_all.json ja foi gravado e continua cru, como o operador publicou.
+  const exeGer = await fetchJson(BASE + 'executivo.json');
+  rows = rows.map(r => Object.assign({}, r));
+  const nGer = require('./lib-ger-conjunto.js').aplica(rows, exeGer && exeGer.ger_conjunto_pelo_medidor);
+  if (nGer) console.log('ons_kpis: ' + nGer + ' patamar(es) com a geracao pelo medidor');
   const ger = r => num(r.ger != null ? r.ger : r.val_geracao);
   const lim = r => num(r.lim != null ? r.lim : r.val_geracaolimitada);
   const gref = r => num(r.gref != null ? r.gref : r.val_geracaoreferencia);

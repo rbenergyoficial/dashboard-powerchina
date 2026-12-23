@@ -420,6 +420,27 @@ async function writeOut(obj, nome, opts) {
     RC.diasQueNaoFecham(Object.entries(rd).map(([dia, ref_mwh]) => ({ dia, ref_mwh })), gd0).forEach(x => DIAS_FORA_FATOR.add(x.dia));
   }
 
+  // 🔴 A GERACAO ZERADA DO CONJUNTO ENTRA NO CORTE PELO MEDIDOR (PROMOVER corte-geracao-zerada, decisao do humano em 22/12/2026). Em
+  // 16/05 e 26/05/2026 o conjunto veio com `ger` 0 em sete patamares limitados e o parque gerando ~230-257 MW: a referencia inteira
+  // virava corte (~839 MWh a mais em mai/26). A regra e as condicoes moram na lib-ger-conjunto; aqui so se le o medidor dos dias com
+  // candidato. ANTES da secao 1, que apura o corte. So o 404 do medidor e ausencia (o patamar fica como publicado, com aviso).
+  const GC = require('./lib-ger-conjunto.js');
+  let GER_PELO_MEDIDOR = [];   // publicada em `ger_conjunto_pelo_medidor`: PR, benchmark, gemeo e KPIs aplicam a mesma lista
+  {
+    const cands = GC.candidatos(restr.consolidado, { desde: REF_DESDE, excluidos: DIAS_EXCLUIDOS }), medidor = {};
+    for (const dia of [...new Set(cands.map(r => String(r.ts).slice(0, 10)))]) {
+      try { medidor[dia] = FE.meiasHoras(await getJSON(BASE + 'hist/way2_' + dia + '.json'), dia); }
+      catch (e) { if (!/^404 /.test(String(e.message))) throw new Error('geracao zerada: o medidor de ' + dia + ' ilegivel: ' + e.message); }
+    }
+    const dec = GC.decide(cands, medidor);
+    GER_PELO_MEDIDOR = dec.lista;
+    dec.avisos.forEach(x => console.log('::warning::' + x));
+    const n = GC.aplica(restr.consolidado, GER_PELO_MEDIDOR);
+    if (n !== GER_PELO_MEDIDOR.length) throw new Error('geracao zerada: ' + n + ' linha(s) trocada(s) para ' + GER_PELO_MEDIDOR.length + ' da lista');
+    if (n) console.log('conjunto: ' + n + ' patamar(es) limitado(s) com geracao zero, pelo medidor: '
+      + GER_PELO_MEDIDOR.map(x => x.ts + ' (' + x.medidor_mw + ' MW)').join(', '));
+  }
+
   // ---------- dia corrente, quase ao vivo ----------
   // O way2_daily so fecha o dia DEPOIS que ele acaba (o arquivador roda 00:30), entao a serie
   // diaria morria em ontem. O snapshot 5-min de hoje ja existe desde a meia-noite e e reescrito
@@ -1566,6 +1587,7 @@ async function writeOut(obj, nome, opts) {
     // os patamares do conjunto que entraram no corte pela soma das usinas, com a disponibilidade fora da media
     // (PROMOVER ref-parcela-corte): a lista explicita da troca, para quem refaz o conjunto cru por outra rota
     ref_conjunto_pela_soma: CONJ_PELA_SOMA,
+    ger_conjunto_pelo_medidor: GER_PELO_MEDIDOR,   // PROMOVER corte-geracao-zerada (lib-ger-conjunto)
     // os dias que nao fecharam com o arquivo do conjunto nesta rodada, fora do ref_dia_ufv e do ref_hora, com o `desde`
     // (PROMOVER ref-retem-dia). Sempre emitido: [] quando todos fecham.
     ref_dias_retidos: refRetidos,

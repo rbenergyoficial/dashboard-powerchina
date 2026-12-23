@@ -40,6 +40,10 @@ const rot = require('./lib-rotulos.js');
 const RC = require('./lib-ref-conjunto.js');
 let LISTA = new Map(), nLista = 0;
 const APLICADOS = new Set();   // os ts trocados, publicados em `ref_conjunto_pela_soma_aplicada` (o ensaio cruza com o executivo)
+// a geracao ZERADA do nosso conjunto pelo medidor (PROMOVER corte-geracao-zerada): a lista do executivo, a mesma decisao
+const GC = require('./lib-ger-conjunto.js');
+let LISTA_GER = new Map();
+const GER_APLICADOS = new Set(), GER_ACHADOS = new Map();
 const ACHADOS = new Map();     // ts da lista -> a NOSSA linha do CSV (gref, disp, ger): trocada ou nao, o cru pode ja vir certo
 const https = require('https'), readline = require('readline'), zlib = require('zlib');
 const LD = require('./lib-le-dados');   // Fase 2: leitura de `dados` com credencial; o https fica so para os CSV do ONS
@@ -178,13 +182,18 @@ async function leMes(f, mo, acc, accD) {
     if (c[iSub] !== SUB) continue;                       // so o Nordeste
     const mes = String(c[iTs]).slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(mes)) continue;
-    const ger = Number(String(c[iGer] || '').replace(',', '.')) || 0;
+    let ger = Number(String(c[iGer] || '').replace(',', '.')) || 0;
     let gref = Number(String(c[iGref] || '').replace(',', '.')) || 0;
     if (CONJ[c[iOns]] === 'nosso' && LISTA.size) {
       const dispTxt = iDisp >= 0 ? String(c[iDisp] || '').replace(',', '.') : '';
       if (LISTA.has(String(c[iTs]).slice(0, 16))) ACHADOS.set(String(c[iTs]).slice(0, 16), { gref, disp: Number(dispTxt) || 0, ger });
       const s = RC.somaDaLista(LISTA, { ts: c[iTs], gref, ger, disp: dispTxt });
       if (s != null) { gref = s; nLista++; APLICADOS.add(String(c[iTs]).slice(0, 16)); }
+    }
+    if (CONJ[c[iOns]] === 'nosso' && LISTA_GER.size) {   // DEPOIS do gref, que julga o `ger` cru
+      const t = String(c[iTs]).slice(0, 16), mw = GC.daLista(LISTA_GER, { ts: c[iTs], ger: c[iGer], lim: c[iLim] });
+      if (LISTA_GER.has(t)) GER_ACHADOS.set(t, { ger, lim: Number(String(c[iLim] || '').replace(',', '.')) || 0 });
+      if (mw != null) { ger = mw; GER_APLICADOS.add(t); }
     }
     const limTxt = String(c[iLim] == null ? '' : c[iLim]).trim();
     const temLim = limTxt !== '';                        // PREENCHIDO, inclusive zero
@@ -236,7 +245,8 @@ async function grava(obj) {
   const MS = process.env.MESES ? process.env.MESES.split(',') : meses();
   const acc = {}, accD = {}, faltou = [];
   // so o 404 e ausencia (executivo ainda sem a lista): qualquer outra falha de leitura estoura
-  try { LISTA = RC.mapaDaLista((await getJSON(BASE_LEITURA + 'executivo.json')).ref_conjunto_pela_soma); }
+  try { const EXE = await getJSON(BASE_LEITURA + 'executivo.json');
+    LISTA = RC.mapaDaLista(EXE.ref_conjunto_pela_soma); LISTA_GER = GC.mapa(EXE.ger_conjunto_pelo_medidor); }
   catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
   for (const f of FONTES) {
     for (const mo of MS) {
@@ -245,7 +255,7 @@ async function grava(obj) {
     }
   }
   console.log('conjunto: ' + nLista + ' patamar(es) do nosso conjunto com o gref pela soma das usinas (lista do executivo: '
-    + LISTA.size + ')');
+    + LISTA.size + ') · ' + GER_APLICADOS.size + ' com a geracao pelo medidor (lista: ' + LISTA_GER.size + ')');
   // ---- serie mensal: uma linha por (mes, fonte), regiao e os conjuntos nomeados lado a lado ----
   const serie = [];
   const chaves = [...new Set(Object.keys(acc).map(k => k.split('|').slice(0, 2).join('|')))].sort();
@@ -511,6 +521,10 @@ async function grava(obj) {
     ref_conjunto_pela_soma_lida: [...LISTA.keys()].sort(),
     ref_conjunto_pela_soma_sem_defeito: [...ACHADOS.entries()].filter(([t]) => !APLICADOS.has(t)).sort()
       .map(([ts, r]) => Object.assign({ ts }, r)),
+    // o mesmo para a geracao zerada (PROMOVER corte-geracao-zerada): lida, aplicada, e a linha do CSV que ja nao traz o zero
+    ger_conjunto_pelo_medidor_lida: [...LISTA_GER.keys()].sort(),
+    ger_conjunto_pelo_medidor_aplicada: [...GER_APLICADOS].sort(),
+    ger_conjunto_pelo_medidor_sem_defeito: [...GER_ACHADOS.entries()].filter(([t]) => !GER_APLICADOS.has(t)).sort().map(([ts, r]) => Object.assign({ ts }, r)),
     serie_dia_criterio: 'Mesmo criterio da serie mensal, so SOLAR, um ponto por dia nos ultimos '
       + DIA_JANELA + ' dias. `parcial` marca o dia que chegou com menos intervalos que a mediana da '
       + 'janela — a publicacao do operador e D+1 e o ultimo dia costuma vir pela metade. O corte '

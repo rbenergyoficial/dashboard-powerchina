@@ -241,11 +241,21 @@ function puxa(url) {
     }
   }
   let comparados = 0;
+  /* PROMOVER corte-geracao-zerada: o gemeo copia o apurado do benchmark uma vez por dia, e o PR troca a geracao zerada pelo medidor na hora.
+     Ate o gemeo alcancar, a diferenca do mes e EXATAMENTE o excesso que a lista do executivo explica: aviso. Outra diferenca reprova. */
+  const GC = require('./lib-ger-conjunto.js');
+  let exeG = null; try { exeG = await puxa(BASE + 'executivo.json'); } catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
+  const excesso = GC.excessoPorMes(exeG && exeG.ger_conjunto_pelo_medidor);
   for (const m of pr.meses) {
     const g = (gem.serie || []).find(x => x.mes === m.mes);
     if (!g || g.base !== 'apurado' || m.dias_corrigido !== m.dias_no_mes || g.corte_ons_gwh == null) continue;
     comparados++;
     const desc = descontoMes.get(m.mes) || 0;
+    if (excesso[m.mes] > 0 && !perto(m.impedida_mwh / 1000, g.corte_ons_gwh - desc / 1000, 0.02)
+      && perto(m.impedida_mwh / 1000, g.corte_ons_gwh - (desc + excesso[m.mes]) / 1000, 0.02)) {
+      console.log('⚠️ ' + m.mes + ': o gemeo ainda traz o corte sem a geracao pelo medidor (' + (excesso[m.mes] / 1000).toFixed(3) + ' GWh a mais); a proxima rodada dele alcanca');
+      continue;
+    }
     exige(perto(m.impedida_mwh / 1000, g.corte_ons_gwh - desc / 1000, 0.02), m.mes + ': impedida ' + (m.impedida_mwh / 1000).toFixed(2) + ' GWh contra '
       + g.corte_ons_gwh + ' do executivo' + (desc ? ' menos ' + (desc / 1000).toFixed(3) + ' GWh das horas sem irradiacao por leitura travada' : ''));
   }
