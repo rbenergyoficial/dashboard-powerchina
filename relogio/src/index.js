@@ -18,11 +18,20 @@
 'use strict';
 const { app } = require('@azure/functions');
 const AGENDA = require('../agenda.json');
+// Workflows de OUTRO repositorio (lote relogio-externo, 23/12/2026). Escrita a mao: o gerador da agenda so le os workflows
+// deste repo. Mudou o cron la, mude aqui; o ensaio-externo.js confere os horarios contra uma tabela.
+const EXTERNA = require('../agenda-externa.json');
 const { regras, plano } = require('./cron');
 
 const REPO = process.env.GH_REPO || 'rbenergyoficial/dashboard-powerchina';
 const REF = process.env.GH_REF || 'main';
-const API = 'https://api.github.com/repos/' + REPO + '/actions';
+// Cada workflow vai ao SEU repositorio. Nome repetido nas duas agendas derruba a carga: o disparo iria ao repositorio errado.
+for (const wf of Object.keys(EXTERNA)) if (AGENDA[wf]) throw new Error('workflow nas duas agendas: ' + wf);
+const externo = (wf) => (Object.prototype.hasOwnProperty.call(EXTERNA, wf) ? EXTERNA[wf] : null);
+const api = (caminho) => {
+  const x = externo(caminho.split('/')[2]);
+  return 'https://api.github.com/repos/' + (x ? x.repo : REPO) + '/actions' + caminho;
+};
 
 function cabecalho() {
   const t = process.env.GH_TOKEN;
@@ -36,7 +45,7 @@ function cabecalho() {
 }
 
 async function gh(caminho, init = {}) {
-  const r = await fetch(API + caminho, { ...init, headers: { ...cabecalho(), ...(init.headers || {}) } });
+  const r = await fetch(api(caminho), { ...init, headers: { ...cabecalho(), ...(init.headers || {}) } });
   if (r.status === 204) return null;
   const corpo = await r.text();
   if (!r.ok) throw Object.assign(new Error('GitHub HTTP ' + r.status + ': ' + corpo.slice(0, 200)), { status: r.status });
@@ -118,9 +127,10 @@ async function jaRodando(wf, log) {
 
 async function dispara(wf, log) {
   if (await jaRodando(wf, log)) { log.warn(`${wf}: ja ha execucao em andamento — pulando`); return 'pulado'; }
+  const x = externo(wf);
   await gh('/workflows/' + wf + '/dispatches', {
     method: 'POST',
-    body: JSON.stringify({ ref: REF }),
+    body: JSON.stringify(x ? { ref: x.ref, inputs: x.inputs } : { ref: REF }),
     headers: { 'Content-Type': 'application/json' }
   });
   log.info(`${wf}: disparado`);
@@ -132,7 +142,7 @@ async function dispara(wf, log) {
 // gerar-agenda.js) e conferida no CI: se alguem mudar um cron no workflow e nao aqui, fica vermelho — em vez de o
 // relogio continuar tocando no horario antigo, calado. Uma linha que este relogio nao sabe tocar derruba a CARGA
 // (compila recusa), e o deploy fica vermelho na conferencia das funcoes.
-const REGRAS = regras(AGENDA);
+const REGRAS = regras({ ...AGENDA, ...Object.fromEntries(Object.entries(EXTERNA).map(([wf, x]) => [wf, x.horarios])) });
 
 app.timer('relogio', {
   schedule: '0 * * * * *',       // todo minuto, segundo 0, UTC
@@ -166,7 +176,8 @@ app.http('saude', {
         workflows: linhas.length,
         temporizadores: 1,
         linhas_da_agenda: linhas.reduce((s, x) => s + x.horarios.length, 0),
-        agenda: linhas
+        agenda: linhas,
+        externos: Object.entries(EXTERNA).map(([wf, x]) => ({ workflow: wf, horarios: x.horarios }))
       }
     };
   }

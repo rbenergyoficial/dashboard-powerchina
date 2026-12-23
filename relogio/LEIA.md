@@ -182,3 +182,9 @@ naquele minuto. A agenda continua gerada dos workflows e conferida no CI; o que 
   horários escritos à mão; volta de parada; a agenda viva compila e toca; seis plantios reprovam.
 - **Memória da instância:** 512 MB (era 2048). Cada execução só faz chamadas HTTP ao GitHub; o tempo cobrado é
   memória × duração.
+
+## Workflows de outro repositório · lote `relogio-externo` (23/12/2026)
+
+`agenda-externa.json` lista os workflows de outro repositório que o relógio dispara, com o repositório, a entrada e os horários em UTC.
+É escrita à mão, porque o `gerar-agenda.js` só lê os workflows deste repositório. Mudou o horário lá, mude aqui e no `ensaio-externo.js`.
+O token do relógio precisa alcançar o outro repositório (Actions: Read and write). Sem acesso, a execução daquele minuto fica vermelha e os outros workflows saem.

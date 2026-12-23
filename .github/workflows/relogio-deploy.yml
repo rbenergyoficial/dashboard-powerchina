@@ -90,6 +90,9 @@ jobs:
       - name: Ensaio do relogio de um temporizador
         run: node relogio/ensaio-cron.js
 
+      - name: Ensaio dos workflows de outro repositorio
+        run: node relogio/ensaio-externo.js
+
       - name: Instalar dependencias
         run: npm install --omit=dev
         working-directory: relogio

@@ -1,0 +1,14 @@
+{
+ "relatorio-diario.yml": {
+  "repo": "rbenergyoficial/sigo-relatorio-diario",
+  "ref": "main",
+  "inputs": { "seco": "false" },
+  "horarios": ["0 30,50 21 * * *", "0 20 22 * * *", "0 30 23 * * *"]
+ },
+ "painel-mensal.yml": {
+  "repo": "rbenergyoficial/sigo-relatorio-diario",
+  "ref": "main",
+  "inputs": { "seco": "false" },
+  "horarios": ["0 0 17 1-6 * *", "0 30 22 1-6 * *"]
+ }
+}
