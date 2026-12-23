@@ -186,6 +186,11 @@ jobs:
         if: always()
         run: node scripts/ensaio-gen-must-intra.js
 
+      # a coluna que o ONS renomeou e a usina que ele deixou de somar na referencia do conjunto (PROMOVER ons-ref-usinas-de-fora)
+      - name: Ensaio · a usina de fora da referencia do ONS
+        if: always()
+        run: node scripts/ensaio-ons-ref.js
+
       # O mes corrente do ONS (repara-ons-mes.js, gravarMesCorrente) no formato do blob mensal: texto cru, so o dsc aparado, mes em UTC, topo do blob igual, e nunca piorar o que esta gravado.
       - name: Ensaio · o mes corrente do ONS no formato do fluxo
         if: always()

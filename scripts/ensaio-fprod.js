@@ -18,7 +18,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { spawnSync } = require('child_process');
 
-const FONTES = ['lib-fprod.js', 'gen-fprod.js', 'fprod-funcoes.js'];
+const FONTES = ['lib-fprod.js', 'gen-fprod.js', 'fprod-funcoes.js', 'lib-ons-ref.js'];
 const CAP = { M1: 49.11, M2: 24.555, M3: 49.11, M4: 49.11, M5: 49.11, M6: 49.11, M7: 14.733, M8: 49.11, M9: 9.822 };
 const CEG = { M1: '038364-3', M2: '038365-1', M3: '038366-0', M4: '038367-8', M5: '038368-6', M6: '038369-4', M7: '038370-8', M8: '038371-6', M9: '038372-4' };
 const US = Object.keys(CAP);
@@ -49,9 +49,9 @@ function linhasOns(ds, desvio) {
   const o = [];
   for (const d of ds) for (let i = 0; i < 48; i++) for (const u of US) {
     o.push({ nom_conjuntousina: 'Conj. Mauriti', id_ons: 'CEFMT' + u[1], din_instante: d + 'T' + HH(i) + ':00.000Z', val_irradianciaverificado: irrDe(i),
-      flg_dadoirradianciainvalido: invalida(d, i) ? 1 : 0, val_geracaoestimada: SOL(i) ? fVale(u, d, i) * (desvio || 1) : null, flg_geracaorestrita: restrita(d, i) ? 1 : 0 });
+      flg_dadoirradianciainvalido: invalida(d, i) ? 1 : 0, val_geracaoreferencia: SOL(i) ? fVale(u, d, i) * (desvio || 1) : null, flg_geracaorestrita: restrita(d, i) ? 1 : 0 });
   }
-  o.push({ nom_conjuntousina: 'Conj. Outro', id_ons: 'CEFMT1', din_instante: ds[0] + 'T12:00:00.000Z', val_irradianciaverificado: 999, flg_dadoirradianciainvalido: 0, val_geracaoestimada: 1, flg_geracaorestrita: 0 });
+  o.push({ nom_conjuntousina: 'Conj. Outro', id_ons: 'CEFMT1', din_instante: ds[0] + 'T12:00:00.000Z', val_irradianciaverificado: 999, flg_dadoirradianciainvalido: 0, val_geracaoreferencia: 1, flg_geracaorestrita: 0 });
   return o;
 }
 function cmp(ds, fator, furo) {
@@ -123,7 +123,7 @@ function julga(dir, base) {
   /* o parquet do ONS entrega o instante como data marcada UTC: a hora que vale e a escrita, nao a convertida */
   const O1 = L.leOns([{ nom_conjuntousina: 'Conj. Mauriti', id_ons: 'CEFMT1', din_instante: new Date('2026-10-01T06:30:00.000Z'), val_irradianciaverificado: 200, flg_dadoirradianciainvalido: 0, val_geracaoestimada: null, flg_geracaorestrita: 1 }]);
   R.okUtc = O1.size === 1 && O1.has('M1|2026-10-01 06:30') && O1.get('M1|2026-10-01 06:30').restrita === '1' && O1.get('M1|2026-10-01 06:30').ge === null;
-  let recusa = false; try { L.leOns([{ nom_conjuntousina: 'Conj. Mauriti', id_ons: 'CEFMT1', din_instante: '2026-10-01 06:30:00', val_irradianciaverificado: 200, flg_dadoirradianciainvalido: 0, val_geracaoestimada: 1, flg_geracaorestrita: 'talvez' }]); } catch (e) { recusa = true; }
+  let recusa = false; try { L.leOns([{ nom_conjuntousina: 'Conj. Mauriti', id_ons: 'CEFMT1', din_instante: '2026-10-01 06:30:00', val_irradianciaverificado: 200, flg_dadoirradianciainvalido: 0, val_geracaoreferencia: 1, flg_geracaorestrita: 'talvez' }]); } catch (e) { recusa = true; }
   R.okMarca = recusa;
 
   /* 2 · primeira rodada, em 11/11: outubro inteiro, novembro ate o dia 10 com o dia 05 incompleto numa usina */

@@ -26,6 +26,7 @@
  *    linhas em nov/26). `arred` reproduz o `round` do Python; `soma` reproduz o `sum` (compensado, desde o Python 3.12).
  */
 const crypto = require('crypto');
+const { refDaLinha } = require('./lib-ons-ref');   // a referencia por usina, com o nome antigo ou o de 23/12/2026
 
 const UU = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'];
 const CAP = { M1: 49.11, M2: 24.555, M3: 49.11, M4: 49.11, M5: 49.11, M6: 49.11, M7: 14.733, M8: 49.11, M9: 9.822 };   // a da auditoria (fp_mensal.py)
@@ -178,7 +179,7 @@ function leOns(linhas) {
     const irr = numOuNulo(l.val_irradianciaverificado, 'val_irradianciaverificado');
     O.set('M' + m[1] + '|' + instante(l.din_instante), {
       irr: irr === null ? null : arred(irr, 1), inv: marca(l.flg_dadoirradianciainvalido, 'flg_dadoirradianciainvalido'),
-      ge: numOuNulo(l.val_geracaoestimada, 'val_geracaoestimada'), restrita: marca(l.flg_geracaorestrita, 'flg_geracaorestrita'),
+      ge: numOuNulo(refDaLinha(l), 'geracao de referencia'), restrita: marca(l.flg_geracaorestrita, 'flg_geracaorestrita'),
     });
   }
   return O;

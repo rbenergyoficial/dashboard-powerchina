@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false   # nada aqui faz push; o token nao fica no .git/config dos passos (janela-restricao, RW-005)
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version: '20' }
-      - run: npm i @azure/storage-blob@12
+      - run: npm i @azure/storage-blob@12 hyparquet@1.31.5   # o hyparquet le o arquivo por usina do ONS (gen-benchmark-ons)
       # 💰 custo-a (17/10/2026): a copia do historico do medidor (hist/way2_<dia>) da execucao anterior. O gerador pede cada dia com
       #    If-None-Match (`lib-le-blob.js`) e o storage responde 304 sem corpo quando o dia nao mudou: antes o mesmo arquivo de ~4 MB
       #    saia do storage a cada execucao, e a saida de dados e a fatura do Azure. Sem copia (primeira vez, cache expirado), baixa tudo.
@@ -167,6 +167,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/ensaio-ger-conjunto.js
 
+      # a referencia do conjunto com usina de fora (PROMOVER ons-ref-usinas-de-fora): a regra da lib, os plantios e a fiacao. Sem rede.
+      - name: Ensaio · a usina de fora da referencia do ONS (regra)
+        id: onsref_regra
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-ons-ref.js
+
       # a JANELA COMUM entre os dois arquivos do operador e o dia completo sem limitacao (PROMOVER janela-restricao): a regra da lib, os
       # plantios, a fiacao no gerador, no aviso e aqui, e o aviso executado com o dado e o alerta forjados. Sem rede.
       - name: Ensaio · a janela comum do conjunto (regra)
@@ -178,7 +184,7 @@ jobs:
       # o executivo, todas as de cima menos as quatro da irradiancia e a do PR. Os ensaios de produto ficam presos ao gerador que julgam.
       - name: Gerar benchmark_ne.json (corte do NE, solar e eolico)
         id: gen_bench
-        if: ${{ !cancelled() && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.refconj_regra.outcome == 'success' && steps.onsref_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

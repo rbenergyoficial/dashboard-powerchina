@@ -42,6 +42,13 @@ let LISTA = new Map(), nLista = 0;
 const APLICADOS = new Set();   // os ts trocados, publicados em `ref_conjunto_pela_soma_aplicada` (o ensaio cruza com o executivo)
 // a geracao ZERADA do nosso conjunto pelo medidor (PROMOVER corte-geracao-zerada): a lista do executivo, a mesma decisao
 const GC = require('./lib-ger-conjunto.js');
+// a referencia do conjunto com usina de fora (dicionario do ONS 1.4, em vigor em 23/12/2026; PROMOVER ons-ref-usinas-de-fora): a parcela
+// volta, porque a geracao do conjunto continua somando todas as usinas. Vale para TODOS os conjuntos do NE, o mesmo criterio nos tres.
+const RO = require('./lib-ons-ref.js');
+// ... e o NOSSO conjunto sai do registro que o executivo usa (`ons_restricao_all.json`), e nao do CSV do dia: o operador revisou meses
+// fechados ja publicados (0,16 a 0,21 GWh em mar, abr e set/26), e dois numeros para o mesmo corte na mesma pagina e o defeito.
+let NOSSO = new Map(), nNosso = 0;
+const REPOSTA = [], SEM_DETALHE = [];
 let LISTA_GER = new Map();
 const GER_APLICADOS = new Set(), GER_ACHADOS = new Map();
 const ACHADOS = new Map();     // ts da lista -> a NOSSA linha do CSV (gref, disp, ger): trocada ou nao, o cru pode ja vir certo
@@ -49,8 +56,10 @@ const https = require('https'), readline = require('readline'), zlib = require('
 const LD = require('./lib-le-dados');   // Fase 2: leitura de `dados` com credencial; o https fica so para os CSV do ONS
 const ONS = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/';
 const FONTES = [
-  { id: 'solar', dir: 'restricao_coff_fotovoltaica_tm', arq: 'RESTRICAO_COFF_FOTOVOLTAICA' },
-  { id: 'eolico', dir: 'restricao_coff_eolica_tm', arq: 'RESTRICAO_COFF_EOLICA' },
+  { id: 'solar', dir: 'restricao_coff_fotovoltaica_tm', arq: 'RESTRICAO_COFF_FOTOVOLTAICA',
+    det: 'restricao_coff_fotovoltaica_detail_tm/RESTRICAO_COFF_FOTOVOLTAICA_DETAIL' },
+  { id: 'eolico', dir: 'restricao_coff_eolica_tm', arq: 'RESTRICAO_COFF_EOLICA',
+    det: 'restricao_coff_eolica_detail_tm/RESTRICAO_COFF_EOLICA_DETAIL' },
 ];
 const SUB = 'NE';                 // subsistema Nordeste
 // Os conjuntos que saem NOMEADOS do mesmo arquivo da regiao. Tirar os dois daqui, e nao de fontes
@@ -163,7 +172,32 @@ function linhas(url) {
   });
 }
 
+/* os patamares com usina de fora da referencia, do arquivo por usina. So o 403/404 e ausencia (mes ainda nao publicado: a coluna do
+   conjunto vai como veio, e o blob diz); qualquer outra falha PARA a rodada sem gravar, porque sem a parcela o corte sai menor calado. */
+function baixaBytes(url) {
+  return new Promise((ok, ko) => {
+    const r = https.get(url, { timeout: 120000 }, (x) => {
+      if (x.statusCode === 403 || x.statusCode === 404) { x.resume(); return ok(null); }
+      if (x.statusCode !== 200) { x.resume(); return ko(new Error('HTTP ' + x.statusCode + ' em ' + url)); }
+      const c = []; x.on('data', (d) => c.push(d)); x.on('error', ko);
+      x.on('end', () => { const b = Buffer.concat(c), n = +x.headers['content-length'];
+        if (isFinite(n) && n !== b.length) return ko(new Error('arquivo truncado: ' + b.length + ' de ' + n + ' bytes em ' + url));
+        ok(b); });
+    });
+    r.on('timeout', () => r.destroy(new Error('tempo esgotado em ' + url))); r.on('error', ko);
+  });
+}
+async function foraDoMes(f, mo) {
+  const url = ONS + f.det + '_' + mo + '.parquet';
+  try {
+    const buf = await baixaBytes(url).catch(() => baixaBytes(url));   // uma segunda tentativa, so na rede
+    if (buf === null) { SEM_DETALHE.push(f.id + ' ' + mo); return new Map(); }
+    return await RO.foraDaReferencia(buf, SUB);
+  } catch (e) { e.message = 'referencia por usina ' + f.id + ' ' + mo + ': ' + e.message; e.fatal = true; throw e; }
+}
+
 async function leMes(f, mo, acc, accD) {
+  const FORA = await foraDoMes(f, mo), REP = { patamares: 0, mwh: 0, conj: new Set() };
   const rl = await linhas(ONS + f.dir + '/' + f.arq + '_' + mo + '.csv');
   let cab = null, iSub, iUsi, iOns, iTs, iGer, iLim, iGref, iRaz, iOri, iDisp, n = 0;
   for await (const l of rl) {
@@ -182,8 +216,21 @@ async function leMes(f, mo, acc, accD) {
     if (c[iSub] !== SUB) continue;                       // so o Nordeste
     const mes = String(c[iTs]).slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(mes)) continue;
+    const reg = CONJ[c[iOns]] === 'nosso' ? NOSSO.get(String(c[iTs]).slice(0, 16)) : null;
+    if (reg) {   // o registro do executivo, linha inteira (geracao, limite, disponibilidade, referencia e motivo)
+      const tx = v => (v == null ? '' : String(v));
+      c[iGer] = tx(reg.ger); c[iLim] = tx(reg.lim); c[iGref] = tx(reg.gref);
+      if (iDisp >= 0) c[iDisp] = tx(reg.disp);
+      if (iRaz >= 0) c[iRaz] = tx(reg.razao);
+      if (iOri >= 0) c[iOri] = tx(reg.orig);
+      nNosso++;
+    }
     let ger = Number(String(c[iGer] || '').replace(',', '.')) || 0;
     let gref = Number(String(c[iGref] || '').replace(',', '.')) || 0;
+    if (!reg) {
+      const todas = RO.repoe(FORA, c[iOns], c[iTs], gref);
+      if (todas != null) { REP.patamares++; REP.mwh += (todas - gref) * H; REP.conj.add(c[iOns]); gref = todas; }
+    }
     if (CONJ[c[iOns]] === 'nosso' && LISTA.size) {
       const dispTxt = iDisp >= 0 ? String(c[iDisp] || '').replace(',', '.') : '';
       if (LISTA.has(String(c[iTs]).slice(0, 16))) ACHADOS.set(String(c[iTs]).slice(0, 16), { gref, disp: Number(dispTxt) || 0, ger });
@@ -227,6 +274,8 @@ async function leMes(f, mo, acc, accD) {
     }
     n++;
   }
+  if (FORA.size) REPOSTA.push({ fonte: f.id, mes: mo.replace('_', '-'), patamares_com_usina_de_fora: FORA.size, patamares_repostos: REP.patamares,
+    conjuntos: REP.conj.size, referencia_reposta_gwh: r2(REP.mwh / 1000) });
   return n;
 }
 
@@ -248,14 +297,21 @@ async function grava(obj) {
   try { const EXE = await getJSON(BASE_LEITURA + 'executivo.json');
     LISTA = RC.mapaDaLista(EXE.ref_conjunto_pela_soma); LISTA_GER = GC.mapa(EXE.ger_conjunto_pelo_medidor); }
   catch (e) { if (!/HTTP 404/.test(e.message)) throw e; }
+  const ALL = await getJSON(BASE_LEITURA + 'ons_restricao_all.json');   // sem ele nao ha o nosso corte: qualquer falha estoura
+  if (!Array.isArray(ALL.consolidado) || !ALL.consolidado.length) throw new Error('ons_restricao_all.json sem linhas');
+  NOSSO = new Map(ALL.consolidado.map(r => [String(r.ts).slice(0, 16), r]));
   for (const f of FONTES) {
     for (const mo of MS) {
       try { const n = await leMes(f, mo, acc, accD); console.log('  ' + f.id + ' ' + mo + '  ' + n + ' linhas NE'); }
-      catch (e) { faltou.push(f.id + ' ' + mo + ' (' + e.message.slice(0, 40) + ')'); }
+      catch (e) { if (e.fatal) throw e; faltou.push(f.id + ' ' + mo + ' (' + e.message.slice(0, 40) + ')'); }
     }
   }
   console.log('conjunto: ' + nLista + ' patamar(es) do nosso conjunto com o gref pela soma das usinas (lista do executivo: '
     + LISTA.size + ') · ' + GER_APLICADOS.size + ' com a geracao pelo medidor (lista: ' + LISTA_GER.size + ')');
+  if (!nNosso) throw new Error('nenhum patamar do nosso conjunto veio do ons_restricao_all.json');
+  REPOSTA.forEach(x => console.log('  referencia ' + x.fonte + ' ' + x.mes + ': ' + x.patamares_repostos + ' de ' + x.patamares_com_usina_de_fora
+    + ' patamar(es) com usina de fora repostos, +' + x.referencia_reposta_gwh + ' GWh em ' + x.conjuntos + ' conjunto(s)'));
+  if (SEM_DETALHE.length) console.log('::warning::sem o arquivo por usina do ONS: ' + SEM_DETALHE.join(', ') + ' — referencia do conjunto como publicada');
   // ---- serie mensal: uma linha por (mes, fonte), regiao e os conjuntos nomeados lado a lado ----
   const serie = [];
   const chaves = [...new Set(Object.keys(acc).map(k => k.split('|').slice(0, 2).join('|')))].sort();
@@ -507,6 +563,9 @@ async function grava(obj) {
       + 'val_geracaolimitada PREENCHIDO, inclusive zero. Percentual = frustrada / (gerado + frustrada). '
       + 'A variante *_maior_zero usa val_geracaolimitada > 0, que e a convencao do gen-executivo.js — as '
       + 'duas divergem exatamente nos intervalos de limitacao a ZERO, e por isso vao as duas.',
+    referencia: 'A referencia de cada conjunto e a soma de TODAS as usinas dele. Desde 23/12/2026 o operador soma so as usinas com '
+      + 'irradiancia (ou vento) e disponibilidade validas; a parcela das demais volta aqui, pelo arquivo por usina dele.',
+    referencia_reposta: REPOSTA, meses_sem_detalhe: SEM_DETALHE,
     janela: 'jan/2026 em diante — referencia de todas as analises do painel executivo',
     estimativa: 'Mes com referencia do ONS abaixo da geracao verificada tem o corte ESTIMADO pela '
       + 'razao mediana entre o nosso corte e o do subsistema nos meses sadios. Vem com estimado=1, '

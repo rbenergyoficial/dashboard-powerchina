@@ -22,10 +22,11 @@ const path = require('path');
 const zlib = require('zlib');
 const https = require('https');
 const L = require('./lib-fprod');
+const RO = require('./lib-ons-ref');   // o nome da coluna da referencia por usina, que o ONS trocou em 23/12/2026
 
 const OUT = process.env.OUT || 'dados', NOME = 'fprod.json';
 const ONS = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/restricao_coff_fotovoltaica_detail_tm/RESTRICAO_COFF_FOTOVOLTAICA_DETAIL_';
-const COLUNAS = ['nom_conjuntousina', 'id_ons', 'din_instante', 'val_irradianciaverificado', 'flg_dadoirradianciainvalido', 'val_geracaoestimada', 'flg_geracaorestrita'];
+const COLUNAS = ['nom_conjuntousina', 'id_ons', 'din_instante', 'val_irradianciaverificado', 'flg_dadoirradianciainvalido', 'flg_geracaorestrita'];   // mais a da referencia
 const LISTA = process.env.FPROD_LISTA || path.join(__dirname, 'fprod-funcoes.json');
 const gunzip = (b) => (b && b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 const LD = () => require('./lib-le-dados');
@@ -61,7 +62,7 @@ async function leOnsMes(mes) {   // linhas (objetos com as colunas do dicionario
   } else buf = await baixaOns(ONS + a + '.parquet');
   if (buf === null) return null;
   const { parquetReadObjects } = await import('hyparquet');
-  const linhas = await parquetReadObjects({ file: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), columns: COLUNAS });
+  const linhas = await parquetReadObjects({ file: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), columns: COLUNAS.concat(RO.colunaRef(await RO.colunasDoParquet(buf))) });
   return linhas.filter((l) => l.nom_conjuntousina === L.CONJUNTO);
 }
 async function escreve(obj) {

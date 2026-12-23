@@ -45,6 +45,7 @@
  */
 const https = require('https');
 const readline = require('readline');
+const RO = require('./lib-ons-ref');   // o nome da coluna da referencia por usina, que o ONS trocou em 23/12/2026
 
 const BASE = 'https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/'
   + 'restricao_coff_fotovoltaica_detail_tm/RESTRICAO_COFF_FOTOVOLTAICA_DETAIL';
@@ -54,7 +55,7 @@ const RE_UFV = /^CEFMT[1-9]$/;
 
 // Colunas do CSV (0-based), conforme o dicionario de dados do ONS:
 //   3=nom_conjuntousina  5=id_ons  7=din_instante  8=val_irradianciaverificado
-//   9=flg_dadoirradianciainvalido  10=val_geracaoestimada  11=val_geracaoverificada
+//   9=flg_dadoirradianciainvalido  10=val_geracaoreferencia (ate 23/12/2026, val_geracaoestimada)  11=val_geracaoverificada
 const COL = { conj: 3, id: 5, ts: 7, irr: 8, inv: 9, ge: 10, gv: 11 };
 
 function mesesAlvo() {
@@ -135,10 +136,11 @@ async function baixarParquet(mo) {
   if (buf === null) return null;
   const { parquetReadObjects } = await import('hyparquet');
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const ref = RO.colunaRef(await RO.colunasDoParquet(buf));
   const linhas = await parquetReadObjects({
     file: ab,
     columns: ['nom_conjuntousina', 'id_ons', 'din_instante', 'val_irradianciaverificado',
-      'flg_dadoirradianciainvalido', 'val_geracaoestimada', 'val_geracaoverificada'],
+      'flg_dadoirradianciainvalido', ref, 'val_geracaoverificada'],
   });
   const cons = [];
   for (const l of linhas) {
@@ -149,7 +151,7 @@ async function baixarParquet(mo) {
       u: l.id_ons,
       irr: r1(l.val_irradianciaverificado),
       inv: invComoONS(l.flg_dadoirradianciainvalido),
-      ge: r2(l.val_geracaoestimada),
+      ge: r2(l[ref]),
       gv: r2(l.val_geracaoverificada),
     });
   }
@@ -175,7 +177,7 @@ function montaSaida(mo, cons, nota) {
       u: 'id_ons - CEFMT1..9 = Mauriti 1..9',
       irr: 'val_irradianciaverificado - Irradiancia verificada, em W/m2',
       inv: 'flg_dadoirradianciainvalido - 1 = medida invalida (>6 min sem dado na semi-hora)',
-      ge: 'val_geracaoestimada - Geracao estimada, em MWmed',
+      ge: 'val_geracaoreferencia - Geracao de referencia (ou estimada), em MWmed',
       gv: 'val_geracaoverificada - Geracao verificada, em MWmed',
     },
     // ⚠️ presente SO no arquivo publicado vazio: diz que a ausencia e da FONTE, nao nossa.
