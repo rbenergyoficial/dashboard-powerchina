@@ -120,9 +120,43 @@ function julgaDivisao(ufv) {
   return { ruins, n: chaves.size };
 }
 
+/* As meias horas LIMITADAS de cada usina e dia, do `ref_hora` (corte-diario-limitado): dia|usina -> [[ge, gv], ...] em MW */
+function limitadas(RH) {
+  const lim = new Map((RH.dias || []).map((d) => [d.dia, d])), o = new Map();
+  for (const s of RH.serie || []) { const d = lim.get(s.dia); if (!d || d.excluido) continue;
+    const L = []; for (let i = 0; i < 48; i++) if (d.lim[i]) L.push([s.ge[i] || 0, s.gv[i] || 0]);
+    o.set(s.dia + '|' + s.ufv, L); }
+  return o;
+}
+const brutoLim = (L, f) => L.reduce((a, [ge, gv]) => a + Math.max(0, ge / f - gv) * 0.5, 0);
+
+/* 9 · O CORTE DO DIA SO DAS HORAS COM LIMITACAO (corte-diario-limitado, 23/12/2026). (a) as nove usinas somam o corte do conjunto no dia
+   (`serie_diaria`), ao centavo; (b) a parte de cada contrato sai refeita das meias horas limitadas do `ref_hora`: Σ max(0, referencia −
+   verificada) do contrato, na proporcao que reparte o conjunto. Ate 23/12 o contrato levava o saldo do dia inteiro: 22/12 tinha 74,1 MWh no
+   PPA, com 78,6 MWh de distancia entre as nove usinas e o conjunto. A folga de (b) e a do ref_hora (2 casas em MW, meia hora, ge e gv). */
+function julgaConjunto(ufv, serieDia, LIM) {
+  const ruins = [], D = new Map(serieDia.map((x) => [x.dia, x])), dias = new Map();
+  for (const r of ufv) (dias.get(r.dia) || dias.set(r.dia, []).get(r.dia)).push(r);
+  let comRota = 0;
+  for (const [dia, L] of dias) {
+    if (!L.every((r) => r.corte_reconciliado)) continue;
+    const d = D.get(dia); if (!d) { ruins.push(dia + ': sem o dia do conjunto'); continue; }
+    const soma = (g) => L.filter((r) => !g || r.grupo === g).reduce((a, r) => a + r.cortado_mwh, 0);
+    if (Math.abs(soma() - d.cortado_mwh) > 0.011) ruins.push(dia + ': nove usinas ' + r2(soma()) + ' MWh x conjunto ' + d.cortado_mwh + ' MWh');
+    if (!L.every((r) => LIM.has(dia + '|' + r.ufv))) continue;   // dia retido, fora do ref_hora
+    comRota++;
+    const b = { PPA: 0, ML: 0 }, n = LIM.get(dia + '|' + L[0].ufv).length;
+    for (const g of ['PPA', 'ML']) for (let i = 0; i < n; i++)
+      b[g] += Math.max(0, L.filter((r) => r.grupo === g).reduce((a, r) => { const [ge, gv] = LIM.get(dia + '|' + r.ufv)[i]; return a + (ge - gv) * 0.5; }, 0));
+    const t = b.PPA + b.ML, esp = t > 0 ? d.cortado_mwh * b.PPA / t : 0, fol = 0.02 + 0.0025 * 2 * L.length * n;
+    if (Math.abs(esp - soma('PPA')) > fol) ruins.push(dia + ' PPA: ' + r2(soma('PPA')) + ' MWh x ' + r2(esp) + ' refeito das ' + n + ' meias horas limitadas');
+  }
+  return { ruins, dias: dias.size, comRota };
+}
+
 /* A REGRA da recalibracao, numa escrita so (ensaio e plantio chamam a mesma). Devolve a lista de divergencias. */
-function julgaFator(ufv, refDia, fatMH) {
-  const ruins = [], dia = new Map(refDia.map((x) => [x.dia + '|' + x.ufv, x]));
+function julgaFator(ufv, LIM, fatMH) {
+  const ruins = [];
   const mesRTC = CONST.RTC.slice(0, 7);
   for (const r of ufv) {
     if (!('fator_ref' in r) || !('fator_ref_mes' in r)) { ruins.push(r.dia + ' ' + r.ufv + ': sem fator_ref/fator_ref_mes'); continue; }
@@ -141,13 +175,13 @@ function julgaFator(ufv, refDia, fatMH) {
         ruins.push(r.dia + ' ' + r.ufv + ': fator do proprio mes com ' + mh.n + ' meias horas, abaixo do piso ' + CONST.PISO);
       if (r.fator_ref_mes > r.mes) ruins.push(r.dia + ' ' + r.ufv + ': fator emprestado de mes POSTERIOR (' + r.fator_ref_mes + ')');
     }
-    // o bruto sai da referencia recalibrada: max(0, ge / fator - gv), com o ge e o gv do ref_dia_ufv
-    const d = dia.get(r.dia + '|' + r.ufv);
-    if (d && d.ref_mwh != null && d.ger_mwh != null && comparavel) {
-      const esp = Math.max(0, d.ref_mwh / (r.fator_ref || 1) - d.ger_mwh);
-      // folga DERIVADA do arredondamento publicado: o fator a 4 casas (meia unidade = 5e-5) pesa ge x 5e-5 / fator^2; o ge, o gv e o bruto
-      // a 2 casas, 0,005 cada (o ge dividido pelo fator)
-      const fol = d.ref_mwh * 5e-5 / Math.pow(r.fator_ref || 1, 2) + 0.005 / (r.fator_ref || 1) + 0.010 + 1e-6;
+    // o bruto sai da referencia recalibrada, so nas meias horas limitadas: Σ max(0, ge / fator − gv), com o ge e o gv do ref_hora
+    const L = LIM.get(r.dia + '|' + r.ufv);
+    if (L && comparavel) {
+      const f = r.fator_ref || 1, esp = brutoLim(L, f);
+      // folga DERIVADA do arredondamento publicado: o fator a 4 casas (meia unidade = 5e-5) pesa ge x 5e-5 / fator^2; o ge e o gv a 2 casas em
+      // MW, meia hora (0,0025 MWh cada, o ge dividido pelo fator), e o bruto a 2 casas (0,005)
+      const fol = L.reduce((a, [ge]) => a + ge * 0.5 * 5e-5 / (f * f) + 0.0025 / f + 0.0025, 0.005) + 1e-6;
       if (Math.abs(esp - r.cortado_bruto_mwh) > fol) ruins.push(r.dia + ' ' + r.ufv + ': bruto ' + r.cortado_bruto_mwh + ' x ' + r2(esp) + ' da referencia recalibrada');
     }
   }
@@ -157,18 +191,24 @@ function julgaFator(ufv, refDia, fatMH) {
 /* O mensal por usina (`serie_ufv`) contra o diario (`corte_diario_ufv`). Nos meses que a janela do diario cobre desde o dia 1: (a) a usina
    do diario com fator tem o MESMO fator no mensal; (b) o cortado do mensal fica a no maximo 10 % (ou 30 MWh, o que for maior) da soma dos
    dias. A folga: as duas reconciliam a totais diferentes (o mensal ao corte do conjunto no mes, o diario ao deficit de cada grupo no dia),
-   e medido com o fator nas duas a maior distancia em out/26 foi 7,5 % (M9). Sem o fator no mensal a M3 de nov/26 fica a 56 %. */
-function julgaMensal(SU, ufv) {
+   e medido com o fator nas duas a maior distancia em out/26 foi 7,5 % (M9). Sem o fator no mensal a M3 de nov/26 fica a 56 %.
+   🔴 O DIA QUE SO O CONJUNTO TEM (corte-diario-limitado, 23/12/2026): o mensal ja soma o corte dele e o diario ainda nao tem a linha. No
+   comeco do mes um dia pesa mais que a folga e reprovaria sem erro nenhum. O mensal e trazido aos dias que o diario cobre, na proporcao
+   do corte do conjunto (`serie_diaria`), que e como o gerador rateia essas horas. Sem dia faltando, nada muda. */
+function julgaMensal(SU, ufv, serieDia) {
   const ruins = [], dias = new Map(), fd = new Map();
   for (const r of ufv) { const k = r.mes + '|' + r.ufv; dias.set(k, (dias.get(k) || 0) + (r.cortado_mwh || 0)); if (r.fator_ref != null) fd.set(k, r.fator_ref); }
   const prim = ufv.map((x) => x.dia).sort()[0] || '';
   const meses = [...new Set(ufv.map((x) => x.mes))].filter((m) => prim <= m + '-01');
+  const tem = new Set(ufv.map((x) => x.dia)), cobre = (m) => {
+    const L = (serieDia || []).filter((x) => x.dia.slice(0, 7) === m), so = (l) => l.reduce((a, x) => a + (x.cortado_mwh || 0), 0), tot = so(L);
+    return tot > 0 ? so(L.filter((x) => tem.has(x.dia))) / tot : 1; };
   for (const m of meses) for (const u of PPA.concat(ML)) {
     const k = m + '|' + u, s = SU.find((x) => x.mes === m && x.ufv === u); if (!s || !dias.has(k)) continue;
     if (fd.has(k) && s.fator_ref !== fd.get(k)) ruins.push(m + ' ' + u + ': fator do mensal ' + s.fator_ref + ' x diario ' + fd.get(k));
     if (s.cortado_mwh == null) continue;
-    const d = dias.get(k), fol = Math.max(30, 0.10 * d);
-    if (Math.abs(s.cortado_mwh - d) > fol) ruins.push(m + ' ' + u + ': mensal ' + s.cortado_mwh + ' MWh x soma dos dias ' + r2(d) + ' (folga ' + r2(fol) + ')');
+    const d = dias.get(k), fol = Math.max(30, 0.10 * d), men = r2(s.cortado_mwh * cobre(m));
+    if (Math.abs(men - d) > fol) ruins.push(m + ' ' + u + ': mensal ' + men + ' MWh x soma dos dias ' + r2(d) + ' (folga ' + r2(fol) + ')');
   }
   return ruins;
 }
@@ -212,7 +252,14 @@ function casosFixos() {
   s1.ge[34] = 6; s1.gv[34] = 38; s1.irr[34] = CONST.SOL;
   const dias = ['19', '20', '21'].map((d) => ({ dia: '2026-12-' + d, ufv: 'M8', ge, gv, irr })), lim = new Array(48).fill(0);
   const RH = { serie: dias.concat([s1]), dias: dias.concat([s1]).map((x) => ({ dia: x.dia, lim })) }, mh = fatorPelaMeiaHora(RH);
-  const fat = (f) => julgaFator([{ dia: '2026-12-22', mes: '2026-12', ufv: 'M8', fator_ref: f, fator_ref_mes: '2026-12' }], [], mh).length;
+  const fat = (f) => julgaFator([{ dia: '2026-12-22', mes: '2026-12', ufv: 'M8', fator_ref: f, fator_ref_mes: '2026-12' }], new Map(), mh).length;
+  // dia de duas meias horas: limitada (as duas cortam) e livre (o PPA gera 40 MW acima da referencia, que o saldo do dia inteiro descontava)
+  const h2 = (a, b) => Object.assign(new Array(48).fill(0), { 20: a, 28: b }), un = (u, g, c) => ({ dia: 'x', ufv: u, grupo: g, cortado_mwh: c, corte_reconciliado: 1 });
+  const RD = { dias: [{ dia: 'x', lim: h2(1, 0) }], serie: [{ dia: 'x', ufv: 'M8', ge: h2(100, 10), gv: h2(40, 50), irr: h2(900, 160) }, { dia: 'x', ufv: 'M1', ge: h2(60, 60), gv: h2(40, 60), irr: h2(900, 900) }] };
+  // dois dias de 900 MWh no conjunto; o diario por usina so com o primeiro (falta) ou o conjunto tambem so com ele
+  const me = (d, m, falta) => julgaMensal([{ mes: '2027-01', ufv: 'M3', cortado_mwh: m }], [{ dia: '2027-01-01', mes: '2027-01', ufv: 'M3', cortado_mwh: d }],
+    [{ dia: '2027-01-01', cortado_mwh: 900 }].concat(falta ? [{ dia: '2027-01-02', cortado_mwh: 900 }] : [])).length;
+  const cj = (p, m) => julgaConjunto([un('M8', 'PPA', p), un('M1', 'ML', m)], [{ dia: 'x', cortado_mwh: 40 }], limitadas(RD)).ruins.length;
   const sem = 3200 / 3040, com = 3206 / 3078;
   return [
     ['divisao de 22/12 passa', div({}) === 0],
@@ -224,6 +271,12 @@ function casosFixos() {
     ['meia hora no limite dentro do fator passa', fat(Math.round(com * 1e4) / 1e4) === 0],
     ['fator entre as duas pontas reprova', fat(Math.round((sem + com) / 2 * 1e4) / 1e4) > 0],
     ['fator 0,5 % fora reprova', fat(Math.round(sem * 1.005 * 1e4) / 1e4) > 0],
+    ['corte so das horas limitadas passa', cj(30, 10) === 0],
+    ['mes com um dia so do conjunto passa', me(100, 200, true) === 0],
+    ['mes com um dia so do conjunto e a usina trocada reprova', me(100, 320, true) > 0],
+    ['mensal com o dobro dos dias, sem dia faltando, reprova', me(100, 200, false) > 0],
+    ['saldo do dia inteiro reprova', cj(10, 10) > 0],
+    ['total certo com a divisao do dia inteiro reprova', cj(20, 20) > 0],
   ];
 }
 
@@ -314,11 +367,12 @@ function casosFixos() {
   }
 
   // 7 · A REFERENCIA RECALIBRADA (corte-ufv-recalibrado) — o fator de cada usina e mes refeito das meias horas publicadas, e o bruto
-  // refeito do ref_dia_ufv com esse fator. Sem esta guarda o gerador poderia voltar a dividir o corte pela referencia crua (a M3 com
+  // refeito das meias horas limitadas com esse fator. Sem esta guarda o gerador poderia voltar a dividir o corte pela referencia crua (a M3 com
   // metade do corte das iguais) e o fechamento passaria: o total do grupo nao muda, so a divisao.
   const RH = await getJSON('ref_hora.json');
-  const fatMH = fatorPelaMeiaHora(RH), refDia = j.ref_dia_ufv || [];
-  const rf = julgaFator(ufv, refDia, fatMH);
+  const fatMH = fatorPelaMeiaHora(RH), LIM = limitadas(RH);
+  const cru = (x) => { const L = LIM.get(x.dia + '|' + x.ufv); return L ? r2(brutoLim(L, 1)) : null; };   // o bruto com a referencia crua
+  const rf = julgaFator(ufv, LIM, fatMH);
   if (rf.length) { nok('recalibracao da referencia em ' + rf.length + ' caso(s):'); rf.slice(0, 8).forEach((s) => console.error('      ' + s)); }
   else {
     const ms = [...new Set(ufv.map((x) => x.mes))].sort().pop();
@@ -326,27 +380,46 @@ function casosFixos() {
       [...new Set(ufv.filter((x) => x.mes === ms).map((x) => x.ufv + ' ' + x.fator_ref))].join(' · '));
   }
   const plantiosF = [
-    ['o bruto pela referencia CRUA (o fator ignorado)', (L) => { let m = null; L.forEach((x) => { const d = refDia.find((y) => y.dia === x.dia && y.ufv === x.ufv);
-      if (d && x.fator_ref && Math.abs(x.fator_ref - 1) > 0.05) { x.cortado_bruto_mwh = r2(Math.max(0, d.ref_mwh - d.ger_mwh)); m = x; } }); return m; }],
+    ['o bruto pela referencia CRUA (o fator ignorado)', (L) => { let m = null; L.forEach((x) => { const b = cru(x);
+      if (b != null && x.fator_ref && Math.abs(x.fator_ref - 1) > 0.05) { x.cortado_bruto_mwh = b; m = x; } }); return m; }],
     ['o fator de uma usina trocado', (L) => { const ms = L[L.length - 1].mes; let m = null;
       L.forEach((x) => { if (x.ufv === 'M3' && x.mes === ms) { x.fator_ref = r2(x.fator_ref * 1.05); m = x; } }); return m; }],
-    ['a recalibracao desligada (fator nulo, bruto cru)', (L) => { let m = null; L.forEach((x) => { const d = refDia.find((y) => y.dia === x.dia && y.ufv === x.ufv);
-      if (d && x.fator_ref != null) { x.fator_ref = null; x.fator_ref_mes = null; x.cortado_bruto_mwh = r2(Math.max(0, d.ref_mwh - d.ger_mwh)); m = x; } }); return m; }],
+    ['a recalibracao desligada (fator nulo, bruto cru)', (L) => { let m = null; L.forEach((x) => { const b = cru(x);
+      if (b != null && x.fator_ref != null) { x.fator_ref = null; x.fator_ref_mes = null; x.cortado_bruto_mwh = b; m = x; } }); return m; }],
     ['fator antes de REF_DESDE', (L) => { const x = L[0]; x.dia = '2026-02-27'; x.fator_ref = 1.1; x.fator_ref_mes = '2026-02'; return x; }],
   ];
   for (const [nome, planta] of plantiosF) {
     const L = copia(), antes = JSON.stringify(L);
     const alvo = planta(L);
     if (!alvo || JSON.stringify(L) === antes) { nok('plantio "' + nome + '" NAO mudou nada — nao julgou a guarda'); continue; }
-    if (!julgaFator(L, refDia, fatMH).length) nok('plantio "' + nome + '" passou — a guarda nao mede');
+    if (!julgaFator(L, LIM, fatMH).length) nok('plantio "' + nome + '" passou — a guarda nao mede');
     else console.log('  ✓ reprova o plantio: %s', nome);
+  }
+
+  // 9 · O CORTE DO DIA SO DAS HORAS COM LIMITACAO (ver julgaConjunto)
+  const SDI = j.serie_diaria || [], rc = julgaConjunto(ufv, SDI, LIM);
+  if (rc.ruins.length) { nok('corte do dia x conjunto em ' + rc.ruins.length + ' caso(s):'); rc.ruins.slice(0, 8).forEach((s) => console.error('      ' + s)); }
+  else if (rc.comRota < rc.dias / 2) nok('a parte de cada contrato so foi refeita em ' + rc.comRota + ' de ' + rc.dias + ' dias');
+  else console.log('  ✓ corte do dia: as nove usinas somam o conjunto em %d dias; a parte do PPA refeita das meias horas limitadas em %d', rc.dias, rc.comRota);
+  {
+    // o defeito que o lote conserta: cada contrato com o saldo do dia inteiro, na divisao de sempre entre as usinas
+    const L = copia(), RD = new Map((j.ref_dia_ufv || []).map((x) => [x.dia + '|' + x.ufv, x])), G = new Map();
+    L.forEach((x) => { const k = x.dia + '|' + x.grupo; (G.get(k) || G.set(k, []).get(k)).push(x); });
+    let n = 0;
+    G.forEach((g) => { const d = g.map((x) => RD.get(x.dia + '|' + x.ufv)); if (!d.every(Boolean)) return;
+      const alvo = Math.max(0, d.reduce((a, x) => a + x.ref_mwh - x.ger_mwh, 0)), t = g.reduce((a, x) => a + x.cortado_mwh, 0);
+      if (t > 0 && Math.abs(alvo - t) > 1) { g.forEach((x) => { x.cortado_mwh = r2(x.cortado_mwh * alvo / t); }); n++; } });
+    // sem dia em que as duas contas difiram nao ha o que plantar: os casos fixos provam a guarda, e o produto nao e defeito por isso
+    if (!n) console.log('  · plantio "o saldo do dia inteiro" sem alvo: as duas contas dao o mesmo em toda a janela');
+    else if (!julgaConjunto(L, SDI, LIM).ruins.length) nok('plantio "o saldo do dia inteiro" passou — a guarda nao mede');
+    else console.log('  ✓ reprova o plantio: o saldo do dia inteiro em %d grupo-dia', n);
   }
 
   // 8 · O MENSAL POR USINA COM O MESMO FATOR (corte-ufv-recalibrado) — o `serie_ufv` leva o fator do diario do mesmo mes, e nos meses que a
   // janela cobre desde o dia 1 a parte de cada usina no mensal fica perto da soma dos dias. Antes do lote, a M3 de nov/26 dava 760 MWh no
   // mensal contra 880 na soma dos dias (e 1.725 com o diario recalibrado): a mesma usina com dois tamanhos na Visao Executiva.
   const SU = j.serie_ufv || [];
-  const rm = julgaMensal(SU, ufv);
+  const rm = julgaMensal(SU, ufv, SDI);
   if (rm.length) { nok('mensal por usina em ' + rm.length + ' caso(s):'); rm.slice(0, 8).forEach((s) => console.error('      ' + s)); }
   else console.log('  ✓ mensal por usina: o mesmo fator do diario, e a parte de cada usina perto da soma dos dias');
   const plantiosM = [
@@ -361,7 +434,7 @@ function casosFixos() {
     const L = JSON.parse(JSON.stringify(SU)), antes = JSON.stringify(L);
     const alvo = planta(L);
     if (!alvo || JSON.stringify(L) === antes) { nok('plantio "' + nome + '" NAO mudou nada — nao julgou a guarda'); continue; }
-    if (!julgaMensal(L, ufv).length) nok('plantio "' + nome + '" passou — a guarda nao mede');
+    if (!julgaMensal(L, ufv, SDI).length) nok('plantio "' + nome + '" passou — a guarda nao mede');
     else console.log('  ✓ reprova o plantio: %s', nome);
   }
 

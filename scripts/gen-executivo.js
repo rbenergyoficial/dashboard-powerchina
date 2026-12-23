@@ -848,16 +848,19 @@ async function writeOut(obj, nome, opts) {
         else if (dia_ < TAG_M7_OK) pula = true;
       }
       if (!pula) {
-        const pd = porDia[dia_] || (porDia[dia_] = { ppa_ge: 0, ppa_gv: 0, ml_ge: 0, ml_gv: 0 });
+        const pd = porDia[dia_] || (porDia[dia_] = { ppa_ge: 0, ppa_gv: 0, ml_ge: 0, ml_gv: 0, lim: new Map() });
         pd[grp + '_ge'] += g * H; pd[grp + '_gv'] += v * H;
+        const ts_ = String(r.ts), limitada = LIM_TS.has(ts_);   // so a meia hora com limitacao registrada entra no corte (corte-diario-limitado)
+        if (limitada) { const q = pd.lim.get(ts_) || pd.lim.set(ts_, { ppa: 0, ml: 0 }).get(ts_); q[grp] += (g - v) * H; }
         // MESMO registro, aberto por USINA. Na primeira vida ele ENTRA no M3 (ONS_M3 + ONS_M7 = M3
         // inteiro, identidade validada contra o medidor em 10 meses); na terceira ele e o M7, com a
         // referencia do operador como as outras oito — deprimida como a do M1 e a do M9 (NT-0037), o
         // que o torna comparavel a elas e nao corrige nenhuma.
         const alvo = (u === 'M7' && dia_ < RTC_M3_REPARO) ? 'M3' : u;
         const pu = porDiaUfv[dia_] || (porDiaUfv[dia_] = {});
-        const cu = pu[alvo] || (pu[alvo] = { ge: 0, gv: 0 });
+        const cu = pu[alvo] || (pu[alvo] = { ge: 0, gv: 0, lim: new Map() });
         cu.ge += g * H; cu.gv += v * H;
+        if (limitada) { const q = cu.lim.get(ts_) || cu.lim.set(ts_, { ge: 0, gv: 0 }).get(ts_); q.ge += g * H; q.gv += v * H; }
         // o par da RECALIBRACAO da referencia (corte-ufv-recalibrado): a MESMA usina `alvo`, so meia hora de sol valido
         // (>= SOL_REF W/m2, sem marca de invalido nas duas grafias) e FORA da limitacao do conjunto, onde a usina gera tudo o
         // que pode e a verificada mede o que a referencia deveria dizer. O dia EXCLUIDO fica fora: a limitacao dele nao esta
@@ -932,9 +935,19 @@ async function writeOut(obj, nome, opts) {
     IRR[mes] = { porUfv, ge, gv, geP, gvP, gePL, gvPL, parLivre, parN,
       pr_cob: parN ? r2(100 * parOk / parN) : 0,
       irr_media: irrN ? irrSoma / irrN : 0, rec_pct: geTot > 0 ? r2(100 * geRec / geTot) : 0 };
-    Object.entries(porDia).sort().forEach(([dia, x]) => corteDiario.push({ dia, mes,
-      ppa_corte_pct: x.ppa_ge > 0 ? r2(100 * Math.max(0, x.ppa_ge - x.ppa_gv) / x.ppa_ge) : 0,
-      ml_corte_pct: x.ml_ge > 0 ? r2(100 * Math.max(0, x.ml_ge - x.ml_gv) / x.ml_ge) : 0 }));
+    // 🔴 O CORTE DO DIA SO CONTA AS MEIAS HORAS COM LIMITACAO, e PPA + ML = o corte do conjunto no dia (corte-diario-limitado, humano 23/12/2026:
+    // "Montar o lote"). Ate aqui o contrato levava o saldo do DIA INTEIRO, max(0, Σ ge − Σ gv): a usina que gera acima da referencia fora da
+    // limitacao apagava corte real, e a que gera abaixo virava corte sem limitacao. Em 22/12/2026 a irradiancia da M8 chegou errada ao operador
+    // a tarde (163 W/m2 com 38 MW) e o PPA saiu com 74,1 MWh; nas meias horas limitadas ele deixou de gerar cerca de 160. Agora e a conta da
+    // casa, a mesma do conjunto: Σ max(0, referencia − verificada) onde ha limitacao, por contrato, e os dois na proporcao disso repartem o
+    // corte do conjunto no dia (DIA[dia].fru, o numero do serie_diaria), como o mensal ja faz. O potencial (denominador) continua o do dia inteiro.
+    const alvoDia = {};         // dia -> { PPA, ML } em MWh com centesimos, somando o conjunto
+    Object.entries(porDia).sort().forEach(([dia, x]) => {
+      let bP = 0, bM = 0; x.lim.forEach((q) => { bP += Math.max(0, q.ppa); bM += Math.max(0, q.ml); });
+      const conj = r2((DIA[dia] || {}).fru || 0), a = alvoDia[dia] = { PPA: 0, ML: 0 };
+      if (conj > 0 && bP + bM > 0) { a.PPA = r2(conj * bP / (bP + bM)); a.ML = r2(conj - a.PPA); }
+      corteDiario.push({ dia, mes, ppa_corte_pct: x.ppa_ge > 0 ? r2(100 * a.PPA / x.ppa_ge) : 0, ml_corte_pct: x.ml_ge > 0 ? r2(100 * a.ML / x.ml_ge) : 0 });
+    });
     // a MESMA conta, por usina. Vai com a energia ao lado do percentual, como o `serie_diaria` ja faz:
     // sem o potencial do dia o leitor nao consegue pesar um corte de 50% de 0,1 GWh contra outro de 50%
     // de 9 GWh, e e essa a comparacao que abrir por usina existe para permitir.
@@ -963,14 +976,15 @@ async function writeOut(obj, nome, opts) {
     IRR[mes].fatorRef = fatorRef;   // o MESMO fator recalibra o balde limitado do mensal por usina (serie_ufv), mais adiante
     Object.entries(porDiaUfv).sort().forEach(([dia, porU]) => {
       const linhas = Object.keys(porU).sort().map(ufv => { const c = porU[ufv];
-        const fr = fatorRef[ufv], geR = fr ? c.ge / fr.f : c.ge;   // a referencia recalibrada so entra no bruto
+        const fr = fatorRef[ufv], f = fr ? fr.f : 1;   // a referencia recalibrada so entra no bruto
+        let bruto = 0; c.lim.forEach((q) => { bruto += Math.max(0, q.ge / f - q.gv); });   // so as meias horas limitadas (corte-diario-limitado)
         return { dia, mes, ufv, grupo: PPA.includes(ufv) ? 'PPA' : 'ML',
-          potencial_mwh: r2(c.ge), cortado_bruto_mwh: r2(Math.max(0, geR - c.gv)),
-          fator_ref: fr ? Math.round(fr.f * 1e4) / 1e4 : null, fator_ref_mes: fr ? fr.mes : null, _ge: c.ge, _gv: c.gv,
+          potencial_mwh: r2(c.ge), cortado_bruto_mwh: r2(bruto),
+          fator_ref: fr ? Math.round(fr.f * 1e4) / 1e4 : null, fator_ref_mes: fr ? fr.mes : null,
           razoes_mwh: Object.fromEntries(Object.entries(c.raz || {}).map(([k, x]) => [k, r2(Math.max(0, x))])) }; });
       for (const g of ['PPA', 'ML']) {
         const L = linhas.filter(l => l.grupo === g); if (!L.length) continue;
-        const alvo = Math.max(0, L.reduce((a, l) => a + l._ge - l._gv, 0));   // o MESMO clamp do agregado
+        const alvo = (alvoDia[dia] || {})[g] || 0;   // o MESMO corte do contrato publicado no corte_diario
         const soma = L.reduce((a, l) => a + l.cortado_bruto_mwh, 0);
         // a mesma condicao do mensal: usina sem potencial no dia deixaria a soma incompleta, e e melhor
         // a linha nao fechar e DIZER por que do que fechar repartindo sobre um subconjunto.
@@ -978,7 +992,8 @@ async function writeOut(obj, nome, opts) {
         // naquele dia, entao nenhuma usina recebe corte. O contrario poria o M8 em 10,65% numa tela
         // onde a linha do contrato ao lado diz 0% — dois valores para a mesma coisa. Medido: 70 linhas,
         // 381 MWh, 0,85% do cortado da janela, e o bruto continua em `cortado_bruto_mwh`.
-        const ok = L.every(l => l.potencial_mwh > 0);
+        // contrato com corte e nenhuma usina com bruto (a recalibracao zerou todas): nao ha como repartir, e a linha diz (corte-diario-limitado)
+        const ok = L.every(l => l.potencial_mwh > 0) && (alvo === 0 || soma > 0);
         const fator = (ok && soma > 0) ? alvo / soma : 0;
         L.forEach(l => { l.cortado_mwh = ok ? r2(l.cortado_bruto_mwh * fator) : l.cortado_bruto_mwh;
           l.corte_reconciliado = ok ? 1 : 0; });
@@ -988,7 +1003,7 @@ async function writeOut(obj, nome, opts) {
             maior.cortado_mwh = r2(maior.cortado_mwh + dif); }
         }
       }
-      linhas.forEach(l => { delete l._ge; delete l._gv;
+      linhas.forEach(l => {
         l.corte_pct = l.potencial_mwh > 0 ? r2(100 * l.cortado_mwh / l.potencial_mwh) : 0;
         corteDiarioUfv.push(l); });
     });
@@ -1022,6 +1037,9 @@ async function writeOut(obj, nome, opts) {
     const ruins = []; let semRec = 0;
     for (const [dia, g] of porDiaG) {
       const a = agg.get(dia); if (!a) { ruins.push(dia + ': dia sem o agregado'); continue; }
+      // PPA + ML = o corte do conjunto no dia, ao centavo (corte-diario-limitado); so a janela publicada, como a guarda de baixo
+      const cj = r2((DIA[dia] || {}).fru || 0), so = r2(g.PPA[1] + g.ML[1]);
+      if (dia >= de && g.PPA[2] && g.ML[2] && Math.abs(so - cj) > 0.011) ruins.push(dia + ': usinas ' + so + ' MWh x conjunto ' + cj + ' MWh');
       for (const [k, campo] of [['PPA', 'ppa_corte_pct'], ['ML', 'ml_corte_pct']]) {
         // ⚠️ dia NAO reconciliado nao fecha por construcao, e isso e a decisao do mensal, herdada:
         // melhor a linha nao fechar e DIZER por que. Ele vai contado, e a linha carrega a marca.
