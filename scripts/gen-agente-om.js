@@ -74,7 +74,7 @@ const LEGENDA = {
     + 'da mesa do controlador de potencia, PRELIMINAR: a fonte confiavel de restricao e o dado aberto do operador nacional '
     + '(bloco corte), publicado com cerca de um dia de atraso; a mesa serve para o dia corrente e para achar erro de registro, e '
     + 'quando as duas divergem vale o operador nacional. ultima_ordem e o limite pedido pelo operador nacional na ultima mudanca '
-    + 'registrada (limite igual a 343,77 MW = sem limitacao); o registro chega da planilha da mesa, nao e instantaneo. must: demanda no '
+    + 'registrada (limite igual a 343,77 MW = sem limitacao); o registro chega do RDO, de hora em hora, nao e instantaneo. must: demanda no '
     + 'ponto de conexao no ultimo instante de hoje e o maior valor de hoje, contra o contratado (acima de 100 % do contratado '
     + 'gera penalidade). fontes: o selo de frescor de cada '
     + 'fonte de dado (em dia, atencao, atrasada). A irradiancia nao e em tempo real: a estacao chega por export diario.',

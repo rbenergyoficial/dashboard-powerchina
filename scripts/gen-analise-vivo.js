@@ -6,10 +6,10 @@
  * Roda no way2-recent.yml, DEPOIS do gen-alarmes-way2.js e ANTES do gen-alarmes-eventos.js (que leva os achados com voz para a faixa e a fala), sobre a
  * cópia local da coleta da MESMA rodada (ELET_LOCAL_DIR): nenhuma leitura nova da Way2.
  * Leituras do storage por rodada: o próprio analise_vivo.json, o alarmes_way2.json (a queda de medidor que já está publicada, para o D5 não repetir) e
- * a MARCA do ppc_restricao.json; o corpo do registro da mesa só se baixa quando a marca muda (a mesa sobe uma cópia a cada mudança e o ppc.yml republica
- * de hora em hora, no :23). Os eventos da mesa do dia ficam guardados no próprio arquivo (`mesa_dia`).
- * Latência da restrição em tempo real: a planilha da mesa → o coletor local (uma cópia a cada mudança) → ppc-raw → ppc.yml (cron :23, de hora em hora) →
- * ppc_restricao.json. O D1 de uma liberação só roda depois que ela chega ao blob: na prática, de 30 a 90 min depois.
+ * a MARCA do ppc_restricao.json; o corpo do registro da mesa só se baixa quando a marca muda (o ppc.yml republica de hora em
+ * hora, no :23). Os eventos da mesa do dia ficam guardados no próprio arquivo (`mesa_dia`).
+ * Latência da restrição em tempo real: a aba Restrições do RDO → o arquivo de ordens do SIGO Gestão (de 5 em 5 min, quando muda) → ppc.yml
+ * (cron :23, de hora em hora) → ppc_restricao.json. O D1 de uma liberação só roda depois que ela chega ao blob: na prática, de 30 a 90 min depois.
  * A MESA: o registro sem a lista `eventos` é ERRO, nunca mesa vazia (mesa vazia calaria o D1 sem aviso). Quando a rodada não tem um registro confiável,
  * ela grava os outros detectores SEM o D1 (`mesa_ok: false`) e diz isso no log; só o alerta "liberado e não recuperou" fica desligado.
  *   · formato errado ou erro que não é passageiro: ::error:: e código 1;
@@ -17,7 +17,7 @@
  *   · falha passageira sem registro guardado do dia (a virada do dia, a primeira rodada): a PRIMEIRA é tolerada (::warning::, sem o D1 nesta rodada);
  *     a segunda seguida, ou o guardado lido há mais de MESA_MAX_H horas: ::error:: e código 1. As falhas seguidas ficam em `mesa_falhas`.
  * MESA_MAX_H mede há quanto tempo ESTA rotina não consegue ler o registro (falhas seguidas de leitura): 3 h são ~36 rodadas de 5 min. O frescor do próprio
- * ppc_restricao.json (o ppc.yml parado, o coletor da mesa parado) não é medido aqui: é assunto do vigia do ppc.
+ * ppc_restricao.json (o ppc.yml parado, o arquivo do Gestão parado) não é medido aqui: o gen-ppc.js reprova quando a fonte para.
  * Grava com If-Match no ETag lido (If-None-Match na primeira vez): outra rodada no meio, desiste e a próxima refaz.
  * Ensaio sem rede: LOCAL_ELET (a coleta) · LOCAL_MESA (ppc_restricao.json) · LOCAL_WAY2 (alarmes_way2.json) · LOCAL_PUB · LOCAL_OUT · AGORA (ISO BRT).
  */

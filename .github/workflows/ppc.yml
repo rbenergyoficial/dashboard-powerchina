@@ -1,7 +1,7 @@
 name: PPC (registro da mesa) -> ppc_restricao.json
 on:
   schedule:
-    # De hora em hora: a planilha e preenchida AO LONGO do turno, entao nao ha "a hora em que o
+    # De hora em hora: o registro (o RDO do SIGO; ate 31/10/2026, a planilha) e preenchido AO LONGO do turno, entao nao ha "a hora em que o
     # dado fica pronto" — ele cresce o dia inteiro. Minuto quebrado de proposito: no :00 o
     # agendador do GitHub atrasa de 30 a 90 min.
     - cron: '23 * * * *'
@@ -53,10 +53,17 @@ jobs:
       # do Excel, e montar a area inteira custava ~12 s por copia: o job passava dos 10 min. Os plantios rodam no ensaios.yml.
       - name: Ensaio da leitura da folha da planilha (regra)
         run: node scripts/ensaio-ppc-folha.js
-      # 🔴 O container `ppc-raw` e alimentado por um coletor que roda FORA daqui, na maquina onde a
-      # pasta esta sincronizada. Se ele parar, este job continua rodando e republicando o que ja
-      # tinha — sem erro nenhum. Quem denuncia isso e a idade do ultimo dia na auditoria, e nao
-      # este workflow: um job verde nao prova que o dado e novo.
+      # A troca de fonte (lote ppc-fonte-rdo, 23/12/2026): planilha ate 31/10/2026, RDO do SIGO de 01/11 em diante. Casos montados, sem
+      # rede; os plantios TEM de reprovar.
+      - name: Ensaio do registro pelo RDO do SIGO (regra e plantios)
+        run: |
+          node scripts/ensaio-ppc-rdo.js
+          for p in liberacao-restrita base-com-rdo sem-corte-rdo planilha-depois-do-corte defeito-depois-do-corte sem-frescor vazio-publica; do
+            node scripts/ensaio-ppc-rdo.js --planta "$p"
+          done
+      # 🔴 FONTE PARADA. A planilha (`ppc-raw`, coletor fora daqui) so responde pelos dias ate 31/10/2026 e pode nao mudar mais. O RDO
+      # vem do `rdo_ordens.json` do SIGO Gestao, no contêiner `indicadores`, pelo OIDC (so leitura): ausente, sem ordem ou montado
+      # antes de ontem, o gerador FALHA e o publicado fica como esta.
       # 💰 custo-ppc (24/10/2026): a copia em disco das planilhas da execucao anterior (`lib-cache-blob.js`); so a planilha nova vem
       #    pela rede. Antes, todas eram baixadas de hora em hora (~1,2 GB/dia de saida do storage, medido em 24/10).
       - name: Restaurar a copia das planilhas do PPC
@@ -95,42 +102,3 @@ jobs:
         with:
           path: .cache-ppc
           key: ppc-raw-${{ hashFiles('.cache-ppc/**/*.meta') }}
-
-  # 🔁 O PPC PELO RDO DO SIGO, EM PARALELO (lote ppc-rdo, 01/11/2026). A planilha da mesa deixa de ser a fonte do PPC; antes de trocar,
-  #    7 dias seguidos batendo (aprovado pelo humano em 26/10/2026). Este job NAO mexe no ppc_restricao.json: publica o
-  #    ppc_restricao_rdo.json (o mesmo formato) e o ppc_paralelo.json (dia a dia, planilha x RDO). Job separado de proposito: se o
-  #    arquivo do Gestao faltar, so ele fica vermelho e o PPC da planilha segue publicando.
-  #    Le o rdo_ordens.json no contêiner `indicadores` do armazenamento do Gestao pelo OIDC (so leitura, so nesse contêiner).
-  #    `needs: gen` poe o leitor do ppc_restricao.json DEPOIS de quem o grava; `!cancelled()` roda mesmo com o gen vermelho (o comparativo
-  #    usa o ultimo publicado). Fora do main o job pula, mas a rodada nao fica verde: o primeiro passo do gen falha dizendo a causa.
-  sombra-rdo:
-    needs: gen
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with: { node-version: '20' }
-      - run: npm i @azure/storage-blob@12
-      # a regra, em casos montados e sem rede, ANTES de gerar; os plantios TEM de reprovar
-      - name: Ensaio do PPC pelo RDO (regra e plantios)
-        run: |
-          node scripts/ensaio-ppc-rdo.js
-          node scripts/ensaio-ppc-rdo.js --planta liberacao-restrita
-          node scripts/ensaio-ppc-rdo.js --planta sem-tolerancia
-          node scripts/ensaio-ppc-rdo.js --planta so-dias-do-rdo
-      - name: Gerar ppc_restricao_rdo.json e ppc_paralelo.json
-        env:
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # le o ppc_restricao.json publicado, so para o comparativo
-          OUT_CONTAINER: dados
-          LOCAL_OUT_DIR: ${{ github.event.inputs.ensaio && '/tmp/ppc-rdo' || '' }}
-        run: |
-          if [ -n "${LOCAL_OUT_DIR}" ]; then mkdir -p "${LOCAL_OUT_DIR}"; fi
-          node scripts/gen-ppc-rdo.js
-          if [ -n "${LOCAL_OUT_DIR}" ]; then echo '--- ensaio, nada publicado:'; ls -la "${LOCAL_OUT_DIR}"; fi

@@ -24,6 +24,10 @@
  *    `must_diario`, em que um dia parcial virou permanente e a pagina afirmou que as nove usinas
  *    ficaram paradas o dia inteiro.
  *
+ * 🔴 DUAS FONTES DESDE 23/12/2026 (lote ppc-fonte-rdo): a planilha responde pelos dias ate 31/10/2026 e o RDO do SIGO pelos de
+ *    01/11/2026 em diante. A mesa parou de preencher a planilha em 10/12. O corte, a leitura do RDO e a juncao moram na
+ *    `lib-ppc-rdo.js`; LOCAL_RDO=<arquivo> le o RDO do disco.
+ *
  * ⚠️ O QUE ESTE BLOB NAO E: uma medicao de energia. Ele registra a ORDEM (o limite solicitado em
  *    MW) e o que a mesa aplicou — nao o que a usina gerou. Quem mede energia continua sendo o
  *    medidor de faturamento.
@@ -32,6 +36,7 @@
 const zlib = require('zlib');
 const XLSX = require('xlsx');
 const P = require('./lib-ppc.js');
+const PR = require('./lib-ppc-rdo.js');
 
 const RAW_CONTAINER = process.env.RAW_CONTAINER || 'ppc-raw';
 const CACHE = require('./lib-cache-blob').abre(RAW_CONTAINER);   // custo-ppc: a copia em disco das planilhas (CACHE_BLOB_DIR)
@@ -110,6 +115,10 @@ async function grava(nome, obj) {
 }
 
 (async () => {
+  // o RDO primeiro: sem ele nao se publica, e a falha aparece antes de baixar planilha nenhuma
+  const R = await PR.leRdo();
+  PR.confereRdo(R, Date.now());
+
   const arqs = await listaArquivos();
   if (!arqs.length) throw new Error('nenhum arquivo casando o prefixo em ' + (LOCAL_DIR || RAW_CONTAINER)
     + '. Publicar vazio apagaria o registro — abortando.');
@@ -136,23 +145,28 @@ async function grava(nome, obj) {
   }
 
   // e com o que ja estava publicado: o historico nao mora so no arquivo vigente, mas linha que a mesa
-  // corrigiu sai do ar (fundeCopias)
-  const F = P.fundeCopias(await leAnterior('ppc_restricao.json'), copias);
+  // corrigiu sai do ar (fundeCopias). Do corte em diante a fonte e o RDO inteiro (lib-ppc-rdo.junta)
+  const F = PR.junta({ publicado: await leAnterior('ppc_restricao.json'), copias, defeitos, R });
+  defeitos = F.defeitos;
   const novos = F.novos;
-  if (F.removidos.length) console.log('  ' + F.removidos.length + ' evento(s) publicado(s) que a copia mais nova nao traz mais (corrigidos pela mesa): '
+  if (F.removidos.length) console.log('  ' + F.removidos.length + ' evento(s) publicado(s) que a fonte do dia nao traz mais (corrigidos pela mesa): '
     + F.removidos.slice(0, 30).join(', ') + (F.removidos.length > 30 ? ' …' : ''));
+
+  if (F.diasSemOrdem.length) console.log('::warning::dia(s) no ar com ordem e agora sem nenhuma no RDO: ' + F.diasSemOrdem.join(', '));
 
   let eventos = F.eventos;
   const dias = [...new Set(eventos.map((e) => e.dia || String(e.ts).slice(0, 10)))].sort();
   const corte = dias.slice(-JANELA_DIAS)[0];
   eventos = eventos.filter((e) => (e.dia || String(e.ts).slice(0, 10)) >= corte);
 
-  // o resumo por dia, que e o que o painel le para nao baixar a serie inteira; a conta mora no lib (lib-ppc.resumoDias), a mesma do
-  // gerador do RDO do SIGO (gen-ppc-rdo.js). A DURACAO sai do degrau, nao da contagem de linhas.
+  // o resumo por dia, que e o que o painel le para nao baixar a serie inteira; a conta mora no lib (lib-ppc.resumoDias), a mesma
+  // para as duas fontes. A DURACAO sai do degrau, nao da contagem de linhas.
   const resumo = P.resumoDias(eventos);
 
   const out = {
-    fonte: 'registro da mesa de operacao do controlador de potencia do complexo',
+    fonte: 'registro da mesa de operacao do controlador de potencia do complexo: planilha ate a vespera de ' + PR.CORTE + ', RDO do SIGO desse dia em diante',
+    rdo_desde: PR.CORTE,
+    rdo_gerado_em: R.gerado_em || null,
     grandeza: 'potencia solicitada pelo operador nacional, em MW, no instante em que muda',
     gerado_em: new Date().toISOString(),
     plena_mw: P.PLENA,

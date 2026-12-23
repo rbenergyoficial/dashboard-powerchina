@@ -155,11 +155,11 @@ async function baixa(nome, msg404) {
 }
 /* 🔴 Esta mensagem existe porque a primeira rodada deste passo caiu assim e o log dizia so
    "HTTP 404". A falha e legitima — sem registro nao ha o que auditar, e calar seria pior —, mas ela
-   aponta para FORA deste repositorio: quem parou foi a ponte que sobe a planilha. Mensagem que nao
+   aponta para FORA desta auditoria: quem parou foi o gerador do registro ou a fonte dele. Mensagem que nao
    diz onde olhar faz procurar defeito no lugar errado. */
-const MSG_SEM_REGISTRO = 'o registro do PPC nao esta publicado. Isto NAO se conserta aqui: quem alimenta '
-  + 'o container e o coletor que roda na maquina onde a planilha esta sincronizada. '
-  + 'Conferir se a tarefa agendada dele ainda roda.';
+const MSG_SEM_REGISTRO = 'o registro do PPC nao esta publicado. Isto NAO se conserta aqui: quem o grava '
+  + 'e o ppc.yml, com o RDO do SIGO (de 01/11/2026 em diante) e a planilha da mesa (antes). '
+  + 'Conferir a ultima execucao dele.';
 
 (async () => {
 for (const t of TIPOS_ILEGIVEIS) {
@@ -462,7 +462,7 @@ let plantadasF = null;
 casos.push({ nome: 'F · a isencao do dia corrente', espera: 'linha_ilegivel',
   monta: (j) => {
     /* uma linha no ULTIMO dia fechado (o anterior a hoje) e outra no dia de HOJE. Sem evento de
-       hoje no registro, entra um evento de hoje em plena, que fica fora do trecho auditado
+       hoje com linha no registro, entra um evento de hoje em plena, que fica fora do trecho auditado
        (o operador so publica o dia seguinte) e so serve para datar a linha. */
     /* premissa: o que este caso monta nao muda a data de nenhum defeito que ja estava no registro (a data e a da ultima linha
        LEGIVEL acima, como na auditoria); so as duas linhas plantadas podem acender alguma coisa */
@@ -471,19 +471,25 @@ casos.push({ nome: 'F · a isencao do dia corrente', espera: 'linha_ilegivel',
     const dias = [...new Set(j.eventos.map((e) => e.dia))].sort();
     const fechados = dias.filter((d) => d < HOJE && d >= DE);
     const ultFechado = fechados[fechados.length - 1];
+    /* 🔴 depois de TODA linha do arquivo, nao so dos eventos: o registro tem linhas ilegiveis depois do ultimo evento (ate a
+       1.048.576, a ultima do Excel). Com o evento falso no meio delas, a auditoria as datava hoje e as tirava do alarme, e o
+       caso reprovava pelo estado da planilha ("cresceu 0", "cresceu -8": ons-consolidado vermelho de 03 a 12/12/2026). */
+    let maxL = Math.max(0, ...j.eventos.filter((e) => e.linha != null).map((e) => e.linha),
+      ...(j.defeitos || []).filter((d) => d.linha != null).map((d) => d.linha));
+    /* desde 23/12/2026 os dias de 01/11 em diante vem do RDO e nao tem linha (lib-ppc-rdo): sem linha no ultimo dia fechado, a
+       linha plantada nao teria vizinha que a datasse. O ultimo evento dele ganha uma, so nesta copia; a conta da auditoria nao le `linha` */
+    if (!j.eventos.some((e) => e.dia === ultFechado && e.linha != null)) {
+      const doDia = j.eventos.filter((e) => e.dia === ultFechado).sort((a, b) => a.min - b.min);
+      maxL += 1; doDia[doDia.length - 1].linha = maxL;
+    }
     let comHoje = true;
-    if (!j.eventos.some((e) => e.dia === HOJE)) {
+    if (!j.eventos.some((e) => e.dia === HOJE && e.linha != null)) {
       /* ⚠️ o evento de hoje estende o fim do registro, e o trecho auditado e o menor dos dois fins.
          Se o registro parou ANTES do operador, ele abriria dias novos na auditoria e acenderia
          outro gatilho: nesse caso a metade de hoje nao e julgada, e o log diz isso. */
       const fimOns = [...onsLim.keys()].sort().pop().slice(0, 10);
       if (dias[dias.length - 1] < fimOns) comHoje = false;
       else {
-        /* 🔴 depois de TODA linha do arquivo, nao so dos eventos: o registro tem linhas ilegiveis depois do ultimo evento (ate a
-           1.048.576, a ultima do Excel). Com o evento falso no meio delas, a auditoria as datava hoje e as tirava do alarme, e o
-           caso reprovava pelo estado da planilha ("cresceu 0", "cresceu -8": ons-consolidado vermelho de 03 a 12/12/2026). */
-        const maxL = Math.max(...j.eventos.filter((e) => e.linha != null).map((e) => e.linha),
-          ...(j.defeitos || []).filter((d) => d.linha != null).map((d) => d.linha));
         j.eventos.push({ dia: HOJE, min: 360, ts: HOJE + ' 06:00', ms: P.msDe(HOJE, 360), pot: P.PLENA, restr: 0,
           motivo: '', motivo_cod: '', linha: maxL + 1 });
       }
