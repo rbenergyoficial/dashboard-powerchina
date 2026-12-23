@@ -14,7 +14,10 @@
  *     com perda positiva: pela referencia do conjunto a perda pode sair zero na mesma meia hora em que a usina teve deficit;
  *   - a soma das usinas contra o impedido por motivo do conjunto, mes a mes, entre 0,90 e 1,10 (medido 0,976 a 1,058 de
  *     mar a set/26: a referencia por usina contra a do conjunto; e conferencia de ordem de grandeza, nao identidade).
- *   PLANTIOS: usina do PPA alterada, motivo que o conjunto nao teve e mes de fev/26 reprovam.
+ *   - no DIA, a soma dos motivos de cada usina e o corte publicado dela (motivo-soma-corte), sempre que os motivos do conjunto
+ *     explicam o corte inteiro dele; motivo e corte sao dois quadros da mesma tela e mostravam numeros diferentes (PPA de
+ *     22/12/2026: 175,98 de motivo contra 161,58 de corte; o M3 com motivo zero e 31,83 de corte).
+ *   PLANTIOS: usina do PPA alterada, motivo que o conjunto nao teve, mes de fev/26, motivo do dia zerado e motivo do dia 5 % maior reprovam.
  * Sem segredo: le so blob publico (ou BASE_DADOS=<pasta local>).
  */
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
@@ -58,10 +61,14 @@ function julga(j) {
     const c = tot(conjMes.get(mes)), u = tot((chave.get(mes + '|PPA') || {}).razoes_mwh) + tot((chave.get(mes + '|ML') || {}).razoes_mwh);
     if (c > 100 && (u / c < 0.90 || u / c > 1.10)) f.push(mes + ': usinas / conjunto = ' + (u / c).toFixed(3) + ' (esperado 0,90 a 1,10)');
   }
-  let nDia = 0;
+  const diaCheio = new Set((j.serie_diaria || []).filter((s) => s.razoes && s.cortado_mwh != null
+    && Math.abs(tot(Object.fromEntries(Object.entries(s.razoes).map(([k, v]) => [k, v && v.mwh != null ? v.mwh : +v || 0]))) - s.cortado_mwh) <= 0.05).map((s) => s.dia));
+  let nDia = 0, nSoma = 0;
   for (const r of j.corte_diario_ufv || []) {
     if (!r.razoes_mwh) { f.push(r.ufv + ' ' + r.dia + ': corte diario sem razoes_mwh'); continue; }
     nDia++;
+    if (diaCheio.has(r.dia) && r.cortado_mwh != null) { if (r.cortado_mwh > 0) nSoma++;
+      if (Math.abs(tot(r.razoes_mwh) - r.cortado_mwh) > 0.0051) f.push(r.ufv + ' ' + r.dia + ': motivos somam ' + tot(r.razoes_mwh).toFixed(2) + ' contra o corte ' + r.cortado_mwh); }
     const c = conjDia.get(r.dia);
     for (const [k, v] of Object.entries(r.razoes_mwh)) {
       if (!(v >= 0)) f.push(r.ufv + ' ' + r.dia + ' ' + k + ': valor ' + v);
@@ -69,6 +76,8 @@ function julga(j) {
     }
   }
   if (!nDia) f.push('nenhuma linha do corte diario com razoes_mwh');
+  // vacuidade: havendo corte por usina, a soma tem de ter sido conferida em alguma linha
+  if (!nSoma && (j.corte_diario_ufv || []).some((r) => r.cortado_mwh > 0)) f.push('a soma dos motivos do dia nao foi conferida em nenhuma linha');
   return f;
 }
 
@@ -86,6 +95,10 @@ function julga(j) {
     if (alvo) planta('ENE do M5 +10 MWh', (P) => { P.motivo_ufv.find((x) => x.mes === alvo.mes && x.ufv === 'M5').razoes_mwh.ENE += 10; }, 'PPA ' + alvo.mes + ' ENE');
     const semCnf = M.find((x) => x.ufv === 'M3' && !((j.serie.find((s) => s.mes === x.mes) || {}).razoes || {}).CNF);
     if (semCnf) planta('CNF que o conjunto nao teve', (P) => { P.motivo_ufv.find((x) => x.mes === semCnf.mes && x.ufv === 'M3').razoes_mwh.CNF = 5; }, 'M3 ' + semCnf.mes + ': motivo CNF');
+    const dz = (j.corte_diario_ufv || []).filter((x) => x.cortado_mwh > 1 && tot(x.razoes_mwh) > 1).pop();
+    const acha = (P) => P.corte_diario_ufv.find((x) => x.dia === dz.dia && x.ufv === dz.ufv).razoes_mwh;
+    if (dz) { planta('motivo do dia zerado', (P) => { const o = acha(P); Object.keys(o).forEach((k) => { o[k] = 0; }); }, dz.ufv + ' ' + dz.dia + ': motivos somam 0.00');
+      planta('motivo do dia 5 % maior', (P) => { const o = acha(P); Object.keys(o).forEach((k) => { o[k] *= 1.05; }); }, dz.ufv + ' ' + dz.dia + ': motivos somam'); }
     planta('mes de fev/26', (P) => { P.motivo_ufv.push({ mes: '2026-02', ufv: 'M1', razoes_mwh: { ENE: 0 } }); }, 'M1 2026-02: mes antes');
   }
   if (f.length) { f.slice(0, 30).forEach((x) => console.error('REPROVADO: ' + x)); process.exit(1); }

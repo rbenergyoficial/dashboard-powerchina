@@ -860,7 +860,7 @@ async function writeOut(obj, nome, opts) {
         const pu = porDiaUfv[dia_] || (porDiaUfv[dia_] = {});
         const cu = pu[alvo] || (pu[alvo] = { ge: 0, gv: 0, lim: new Map() });
         cu.ge += g * H; cu.gv += v * H;
-        if (limitada) { const q = cu.lim.get(ts_) || cu.lim.set(ts_, { ge: 0, gv: 0 }).get(ts_); q.ge += g * H; q.gv += v * H; }
+        if (limitada) { const q = cu.lim.get(ts_) || cu.lim.set(ts_, { ge: 0, gv: 0, rz: RAZ_TS.get(ts_) }).get(ts_); q.ge += g * H; q.gv += v * H; }
         // o par da RECALIBRACAO da referencia (corte-ufv-recalibrado): a MESMA usina `alvo`, so meia hora de sol valido
         // (>= SOL_REF W/m2, sem marca de invalido nas duas grafias) e FORA da limitacao do conjunto, onde a usina gera tudo o
         // que pode e a verificada mede o que a referencia deveria dizer. O dia EXCLUIDO fica fora: a limitacao dele nao esta
@@ -873,10 +873,10 @@ async function writeOut(obj, nome, opts) {
         // PROMOVER motivo-entidade: na meia hora limitada, o deficit da usina vai para o motivo do CONJUNTO naquela meia
         // hora — o operador apura o motivo para o conjunto, e a limitacao atinge todas as usinas ao mesmo tempo. A mesma
         // usina `alvo` do corte diario (o registro "M7" nas tres vidas). Com sinal: meia hora em que a referencia da
-        // usina fica abaixo da verificada desconta; o limite em zero e por usina, no mes e no dia, na publicacao.
+        // usina fica abaixo da verificada desconta; o limite em zero e por usina, na publicacao do MES. O motivo do DIA nao sai
+        // daqui: ele reparte o corte publicado da usina (motivo-soma-corte, adiante).
         const rz = RAZ_TS.get(String(r.ts));
-        if (rz) { const rm = razMes[alvo] || (razMes[alvo] = {}); rm[rz] = (rm[rz] || 0) + (g - v) * H;
-          const rdz = cu.raz || (cu.raz = {}); rdz[rz] = (rdz[rz] || 0) + (g - v) * H; }
+        if (rz) { const rm = razMes[alvo] || (razMes[alvo] = {}); rm[rz] = (rm[rz] || 0) + (g - v) * H; }
       }
     }
     // ---- M3 × M7: desfaz a mistura de tag do ONS (estrutura descoberta com o usuário, 2026-07-17) ----
@@ -977,11 +977,11 @@ async function writeOut(obj, nome, opts) {
     Object.entries(porDiaUfv).sort().forEach(([dia, porU]) => {
       const linhas = Object.keys(porU).sort().map(ufv => { const c = porU[ufv];
         const fr = fatorRef[ufv], f = fr ? fr.f : 1;   // a referencia recalibrada so entra no bruto
-        let bruto = 0; c.lim.forEach((q) => { bruto += Math.max(0, q.ge / f - q.gv); });   // so as meias horas limitadas (corte-diario-limitado)
+        // so as meias horas limitadas (corte-diario-limitado); `_rz` guarda o mesmo bruto por motivo, para repartir o corte publicado
+        let bruto = 0; const _rz = {}; c.lim.forEach((q) => { const p = Math.max(0, q.ge / f - q.gv); bruto += p; if (q.rz) _rz[q.rz] = (_rz[q.rz] || 0) + p; });
         return { dia, mes, ufv, grupo: PPA.includes(ufv) ? 'PPA' : 'ML',
           potencial_mwh: r2(c.ge), cortado_bruto_mwh: r2(bruto),
-          fator_ref: fr ? Math.round(fr.f * 1e4) / 1e4 : null, fator_ref_mes: fr ? fr.mes : null,
-          razoes_mwh: Object.fromEntries(Object.entries(c.raz || {}).map(([k, x]) => [k, r2(Math.max(0, x))])) }; });
+          fator_ref: fr ? Math.round(fr.f * 1e4) / 1e4 : null, fator_ref_mes: fr ? fr.mes : null, _rz, _bruto: bruto }; });
       for (const g of ['PPA', 'ML']) {
         const L = linhas.filter(l => l.grupo === g); if (!L.length) continue;
         const alvo = (alvoDia[dia] || {})[g] || 0;   // o MESMO corte do contrato publicado no corte_diario
@@ -1004,6 +1004,15 @@ async function writeOut(obj, nome, opts) {
         }
       }
       linhas.forEach(l => {
+        // 🔴 O MOTIVO REPARTE O CORTE PUBLICADO DA USINA (motivo-soma-corte, humano 23/12/2026: "Montar o lote"). Ate aqui ele era outra conta, a
+        // referencia crua menos a verificada com sinal: em 22/12/2026 o PPA somava 175,98 MWh de motivo contra 161,58 de corte, e o M3 saia
+        // com motivo zero e 31,83 de corte. Agora cada motivo leva a parte do `cortado_mwh` das meias horas dele, e a soma dos motivos E o corte.
+        const ks = Object.keys(l._rz), comMotivo = ks.reduce((a, k) => a + l._rz[k], 0);
+        l.razoes_mwh = Object.fromEntries(ks.map(k => [k, l._bruto > 0 ? r2(l.cortado_mwh * l._rz[k] / l._bruto) : 0]));
+        if (comMotivo > 0 && l._bruto - comMotivo < 1e-6) {   // toda meia hora com motivo: a sobra de arredondamento vai para o maior e fecha ao centavo
+          const dif = r2(l.cortado_mwh - ks.reduce((a, k) => a + l.razoes_mwh[k], 0)), maior = ks.slice().sort((a, b) => l.razoes_mwh[b] - l.razoes_mwh[a])[0];
+          if (dif !== 0) l.razoes_mwh[maior] = r2(l.razoes_mwh[maior] + dif); }
+        delete l._rz; delete l._bruto;
         l.corte_pct = l.potencial_mwh > 0 ? r2(100 * l.cortado_mwh / l.potencial_mwh) : 0;
         corteDiarioUfv.push(l); });
     });
