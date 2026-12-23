@@ -740,6 +740,7 @@ async function writeOut(obj, nome, opts) {
 
   // 2c) agrega, reconstruindo ge onde falta
   const IRR = {};             // mes -> { porUfv, ge, gv, irr_media, rec_pct }
+  const diasSemUsina = [];    // os dias que so o conjunto tem, no potencial do mes pelo valor do conjunto (PROMOVER corte-mesmos-dias)
   const RTC_M3_REPARO = "2026-07-12";   // reparo do RTC do c2 -> a estrutura do ONS vira nesta data
   const corteDiario = [];     // a virada da estratégia PPA x ML ao longo do tempo
   const corteDiarioUfv = [];  // o MESMO dia aberto por usina — campo novo, ao lado, nunca no lugar
@@ -917,6 +918,16 @@ async function writeOut(obj, nome, opts) {
         const frL = (porUfv.M1 && porUfv.M1.ge > 0) ? porUfv.M1.geL / porUfv.M1.ge : 0;
         B.geL = B.ge * frL; B.gvL = 0;
       }
+    }
+    // 🔴 O CORTE E O POTENCIAL DO MES NAS MESMAS MEIAS HORAS (PROMOVER corte-mesmos-dias): a que so o conjunto tem entra no potencial e
+    // na verificada com o valor do conjunto, rateada entre as usinas. O PR e o par livre ficam so com o detalhe. Regra e caso na lib.
+    if (mes >= REF_DESDE.slice(0, 7)) {
+      const falta = JC.faltaUsina(restr.consolidado, C, mes, H);
+      if (JC.completaUsinas(porUfv, falta)) { ge += falta.ge; gv += falta.gv;
+        falta.dias.forEach(d => diasSemUsina.push(d));
+        console.log('⚠️ janela comum: ' + falta.n + ' meia(s) hora(s) so no arquivo do conjunto, no potencial do mes ' + mes + ' pelo valor do conjunto ('
+          + r2(falta.ge) + ' MWh): ' + falta.dias.map(d => d.dia).join(' ')); }
+      else if (falta.n) console.log('⚠️ janela comum: ' + mes + ' com ' + falta.n + ' meia(s) hora(s) do conjunto e nenhuma base por usina: o percentual do corte sai nulo');
     }
     IRR[mes] = { porUfv, ge, gv, geP, gvP, gePL, gvPL, parLivre, parN,
       pr_cob: parN ? r2(100 * parOk / parN) : 0,
@@ -1594,6 +1605,8 @@ async function writeOut(obj, nome, opts) {
     // os dias que so o arquivo por usina tem, fora da apuracao ate o conjunto chegar (PROMOVER janela-restricao). Sempre emitido:
     // [] quando o detalhe nao passa do conjunto.
     dias_sem_conjunto: diasSemConj,
+    // o espelho (PROMOVER corte-mesmos-dias): os dias que so o conjunto tem. No mes eles entram no potencial pelo valor do conjunto.
+    dias_sem_usina: diasSemUsina,
     // o ultimo instante do arquivo do conjunto que esta rodada leu (a janela comum): nenhuma serie por dia do detalhe passa dele
     conjunto_ate: TS_CONJ || null,
     // A CURVA COM O CORTE PINTADO: entregue + cortado empilhados, dia a dia. Mesma fonte/formula da

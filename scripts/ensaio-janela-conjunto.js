@@ -12,7 +12,7 @@
  * ensaio de regra antes do gerador (no gate), o de produto depois e o aviso no fim, com `issues: write`. E o aviso EXECUTADO com o dado e o
  * alerta forjados: o domingo completo sem limitação avisa uma vez, o dia anterior ao `desde`, o incompleto e o com limitação não.
  * PRODUTO (--produto): todo dia de `dias_sem_conjunto` passa do último instante do conjunto publicado e não tem linha no `ref_dia_ufv`
- * nem no `corte_diario_ufv`; e a segunda rota: o detalhe por usina do mês aberto, contado aqui contra o conjunto, dá a mesma lista
+ * nem no `corte_diario_ufv`; no mês do conjunto, o potencial cobre as mesmas meias horas do corte (corte-mesmos-dias); e a segunda rota: o detalhe por usina do mês aberto, contado aqui contra o conjunto, dá a mesma lista
  * (salvo quando um dos dois arquivos foi regravado depois do executivo: "não julgado", dito no log).
  */
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
@@ -53,6 +53,18 @@ function julga(lib, rot) {
   const D0 = lib.desdeAnterior({ dias_sem_conjunto: [{ dia: '2026-10-25', desde: '2026-10-26T16:46:00Z' }, { dia: '2026-10-26' }] });
   c(D0['2026-10-25'] === '2026-10-26T16:46:00Z' && !('2026-10-26' in D0) && Object.keys(lib.desdeAnterior(null)).length === 0
     && Object.keys(lib.desdeAnterior({ ref_dias_retidos: [{ dia: 'x', desde: 'y' }] })).length === 0, 'o desde da publicação anterior, só da lista desta regra');
+  // o espelho (corte-mesmos-dias): o conjunto com um dia a mais que o detalhe por usina
+  const cj = dia('2026-12-21', [20]).concat(dia('2026-12-22', [20]), dia('2027-01-01').slice(0, 2)).map((r) => Object.assign({}, r, { gref: '10,0', ger: 8 }));
+  const us = dia('2026-12-21').flatMap((r) => [{ ts: r.ts, u: 'CEFMT1' }, { ts: r.ts, u: 'CEFMT2' }]);
+  const q = lib.faltaUsina(cj, us, '2026-12', 0.5);
+  c(q.n === 48 && q.ge === 240 && q.gv === 192 && q.dias.length === 1 && q.dias[0].dia === '2026-12-22' && q.dias[0].meias_horas === 48
+    && q.dias[0].referencia_mwh === 240, 'a falta é só a do mês, em MWh, com o dia e a contagem');
+  const pu = { M1: { ge: 180, gv: 160, geL: 5, geP: 7 }, M2: { ge: 60, gv: 32, geL: 3, geP: 9 } };
+  c(lib.completaUsinas(pu, q) === true && pu.M1.ge === 360 && pu.M2.ge === 120 && pu.M1.gv === 320 && pu.M2.gv === 64
+    && pu.M1.geL === 5 && pu.M2.geP === 9, 'a falta entra inteira, rateada pela parte de cada usina, sem tocar no corte nem no par do PR');
+  const q0 = lib.faltaUsina(cj, us, '2026-11', 0.5), p0 = { M1: { ge: 5, gv: 4 } }, pz = { M1: { ge: 0, gv: 0 } };
+  c(q0.n === 0 && lib.completaUsinas(p0, q0) === false && p0.M1.ge === 5, 'mês sem falta não muda');
+  c(lib.completaUsinas(pz, q) === false && pz.M1.ge === 0, 'sem base por usina não há rateio nem número inventado');
   if (rot) f.forEach((x) => console.log('   ' + rot + ': ' + x));
   return f;
 }
@@ -92,6 +104,12 @@ const PL = (AVISO ? [] : [
   ['o dia incompleto avisado', "o.ts.size === 48 && o.lim === 0", "o.ts.size >= 40 && o.lim === 0"],
   ['o feriado esquecido', "  if (F[dia]) return { tipo: 'feriado', nome: F[dia] };\n", ''],
   ['o título do aviso com a hora (dedup quebrado)', "titulo: 'Dia completo sem restrição do operador · ' + dataBR,", "titulo: 'Dia completo sem restrição do operador · ' + dataBR + ' ' + new Date().toISOString(),"],
+]).concat(AVISO ? [] : [
+  ['a falta contada de outro mês', "t.slice(0, 7) !== mes || tem.has(t)", "tem.has(t)"],
+  ['a falta sem a meia hora (MW no lugar de MWh)', "valor(r.gref) * horas", "valor(r.gref)"],
+  ['a meia hora que as usinas já têm contada de novo', "t.slice(0, 7) !== mes || tem.has(t)", "t.slice(0, 7) !== mes"],
+  ['só o potencial completado, a verificada não', "x.ge += falta.ge * x.ge / G; x.gv += falta.gv * x.gv / V;", "x.ge += falta.ge * x.ge / G;"],
+  ['a falta em partes iguais entre as usinas', "falta.ge * x.ge / G;", "falta.ge / L.length;"],
 ]);
 for (const [nome, de, para] of PL) {
   PLANTIOS.push(nome);
@@ -114,6 +132,9 @@ const FIOS_GEN = [
   ['JC.diasSemConjunto(CORTE.fora, desdeAntes', 'a lista com os dias que o cortador contou'],
   ['dias_sem_conjunto: diasSemConj,', 'o campo publicado'],
   ['conjunto_ate: TS_CONJ', 'o último instante do conjunto publicado'],
+  ['const falta = JC.faltaUsina(restr.consolidado, C, mes, H);', 'as meias horas que só o conjunto tem, contra o mesmo detalhe do mês'],
+  ['if (JC.completaUsinas(porUfv, falta)) { ge += falta.ge; gv += falta.gv;', 'a falta entra nas usinas e no total do mês'],
+  ['dias_sem_usina: diasSemUsina,', 'os dias sem o detalhe por usina publicados'],
 ];
 // toda leitura do detalhe por usina (fora dos comentários) passa pelo cortador: nenhuma terceira leitura, de nenhuma forma
 const codigo = (s) => s.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
@@ -125,6 +146,7 @@ const contra = [
   ['a leitura do topo sem o cortador', "CRU_LIDO[mes] = CORTE.corta((await getJSON(BASE + 'ons_irradiancia_' + mes.replace('-', '_') + '.json')).consolidado)", "CRU_LIDO[mes] = (await getJSON(BASE + 'ons_irradiancia_' + mes.replace('-', '_') + '.json')).consolidado"],
   ['o laço do CRU sem o cortador', "CRU[mes] = CRU_LIDO[mes] || CORTE.corta((await getJSON(BASE + 'ons_irradiancia_' + mes.replace('-', '_') + '.json')).consolidado)", "CRU[mes] = CRU_LIDO[mes] || (await getJSON(BASE + 'ons_irradiancia_' + mes.replace('-', '_') + '.json')).consolidado"],
   ['uma terceira leitura do detalhe em template', "  const RC = require('./lib-ref-conjunto.js');", "  const RC = require('./lib-ref-conjunto.js'); const _x = (m) => getJSON(BASE + `ons_irradiancia_${m}.json`);"],
+  ['a falta fora do total do mês', 'if (JC.completaUsinas(porUfv, falta)) { ge += falta.ge; gv += falta.gv;', 'if (JC.completaUsinas(porUfv, falta)) {'],
   ['o desde sem a lib', 'desdeAntes = JC.desdeAnterior(await getJSON(BASE + OUT_BLOB))', 'desdeAntes = {}; await getJSON(BASE + OUT_BLOB)'],
 ];
 if (!AVISO) contra.forEach(([n, de, para]) => { const t = gen.replace(de, para); if (t === gen || !fiaGen(t).length) F.push('a conferência da fiação não acusa: ' + n); });
@@ -184,6 +206,23 @@ async function produto() {
   const mal = dsc.filter((x) => !(x.dia >= tsC.slice(0, 10)) || E.ref_dia_ufv.some((r) => r.dia === x.dia) || (E.corte_diario_ufv || []).some((r) => r.dia === x.dia && r.dia > tsC.slice(0, 10)));
   ok(!mal.length, 'produto: os dias sem conjunto passam do conjunto e não estão no ref_dia_ufv nem no corte por usina');
   console.log('   produto: ' + dsc.length + ' dia(s) sem conjunto ' + JSON.stringify(dsc.map((x) => x.dia)) + ' · o conjunto vai até ' + tsC + (mal.length ? ' · ERRADOS: ' + mal.map((x) => x.dia).join(', ') : ''));
+  // 🔴 O CORTE E O POTENCIAL DO MÊS NAS MESMAS MEIAS HORAS (corte-mesmos-dias): o potencial publicado do Complexo é refeito aqui com o
+  //    detalhe por usina mais as meias horas que só o conjunto tem. Arquivo regravado depois do executivo: não julgado, dito no log.
+  { const m = diaC.slice(0, 7), x = (E.serie_ufv || []).find((r) => r.ufv === 'Complexo' && r.mes === m), num = (v) => parseFloat(String(v == null ? '' : v).replace(',', '.')) || 0;
+    let d = null; try { d = await pega('ons_irradiancia_' + m.replace('-', '_') + '.json'); } catch (e) { if (!/\b404\b/.test(e.message)) throw e; }
+    const novo = (z) => z.mod && Date.parse(z.mod) > Date.parse(E.atualizado);
+    if (!Array.isArray(E.dias_sem_usina)) F.push('produto: o executivo publicado sem `dias_sem_usina` (é sempre emitido)');
+    else if (!d || !x || !(x.potencial_mwh > 0)) console.log('   produto · mesmas meias horas: NAO JULGADO (' + m + ' sem o detalhe por usina)');
+    else if (novo(d) || novo(C)) console.log('   produto · mesmas meias horas: NAO JULGADO (um dos arquivos do operador foi regravado depois do executivo)');
+    else {
+      const usa = d.j.consolidado.filter((r) => String(r.ts) <= tsC), tem = new Set(usa.map((r) => String(r.ts))), so = C.j.consolidado.filter((r) => String(r.ts).slice(0, 7) === m && String(r.ts) <= tsC && !tem.has(String(r.ts)));
+      const doDet = usa.reduce((a, r) => a + num(r.ge) / 2, 0), esp = doDet + E.dias_sem_usina.filter((z) => z.dia.slice(0, 7) === m).reduce((a, z) => a + z.referencia_mwh, 0);
+      const dias = [...new Set(so.map((r) => String(r.ts).slice(0, 10)))].sort().join(), pub = E.dias_sem_usina.filter((z) => z.dia.slice(0, 7) === m).map((z) => z.dia).sort().join();
+      // folga: o MWh de cada dia e o do mês publicados com 2 casas
+      ok(dias === pub, 'produto: os dias que só o conjunto tem em ' + m + ' são os publicados [' + dias + '] x [' + pub + ']');
+      ok(Math.abs(x.potencial_mwh - esp) <= 0.005 * (E.dias_sem_usina.length + 1) + 1e-6, 'produto: o potencial de ' + m + ' (' + x.potencial_mwh + ') cobre as mesmas meias horas do corte (' + esp.toFixed(2) + ')');
+      console.log('   produto · mesmas meias horas: ' + m + ' potencial ' + x.potencial_mwh + ' x ' + esp.toFixed(2) + ' refeito · corte ' + x.corte_pct + ' % · dias só do conjunto [' + dias + ']');
+    } }
   // a segunda rota: o detalhe do mês do último instante do conjunto (e do seguinte, se existir), contado aqui
   const mes = tsC.slice(0, 7), seg = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 1)).toISOString().slice(0, 7);
   const fora = new Map(); let regravado = false;

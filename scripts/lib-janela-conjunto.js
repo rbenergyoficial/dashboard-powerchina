@@ -67,6 +67,36 @@ function diasSemConjunto(fora, desdeAntes, agoraIso, tsMax) {
     linhas_por_usina: fora.get(dia), conjunto_ate: tsMax || null }));
 }
 
+/* ── o espelho: o conjunto chegou antes do detalhe por usina (PROMOVER corte-mesmos-dias, 23/12/2026) ──
+ * 🔴 O CORTE E O POTENCIAL DO MÊS TÊM DE COBRIR AS MESMAS MEIAS HORAS. O corte do mês soma o arquivo do conjunto; o potencial soma o
+ *    arquivo por usina. Em 23/12/2026 às 12:59 o conjunto já tinha o dia 22 e o por usina parava no dia 21: 9.910,80 MWh cortados até 22/12
+ *    divididos por 57.178,32 MWh possíveis até 21/12 = 17,33 %. Com o dia 22 nos dois lados, 16,49 %.
+ *    A regra: a meia hora que só o conjunto tem entra no potencial e na verificada do mês com o valor do PRÓPRIO conjunto (a soma das nove
+ *    usinas é a referência do conjunto: 14 meses conferidos, diferença de até 0,8 MWh fora dos dias de referência quebrada). Entre as
+ *    usinas ela é rateada pela parte de cada uma no mês, como o corte dessas horas já era. Some sozinha quando o por usina chega.
+ *    O PR, o desempenho livre, o corte por dia e a referência por dia seguem só com o detalhe publicado. */
+const valor = (v) => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? 0 : x; };
+
+/** as meias horas do mês que o conjunto tem e o detalhe por usina não: energia em MWh e a conta por dia */
+function faltaUsina(conjunto, linhas, mes, horas) {
+  const tem = new Set((linhas || []).map((r) => String(r.ts))), o = { n: 0, ge: 0, gv: 0, dias: [] }, D = new Map();
+  for (const r of conjunto || []) {
+    const t = String(r && r.ts || ''); if (t.slice(0, 7) !== mes || tem.has(t)) continue;
+    const g = valor(r.gref) * horas, v = valor(r.ger) * horas, d = D.get(t.slice(0, 10)) || { dia: t.slice(0, 10), meias_horas: 0, referencia_mwh: 0 };
+    o.n++; o.ge += g; o.gv += v; d.meias_horas++; d.referencia_mwh += g; D.set(d.dia, d);
+  }
+  o.dias = [...D.values()].sort((a, b) => (a.dia < b.dia ? -1 : 1)).map((d) => Object.assign(d, { referencia_mwh: Math.round(d.referencia_mwh * 100) / 100 }));
+  return o;
+}
+
+/** soma a falta às usinas, na proporção do que cada uma já tem no mês; devolve false (e não toca em nada) quando não há base para ratear */
+function completaUsinas(porUfv, falta) {
+  const L = Object.values(porUfv || {}), G = L.reduce((a, x) => a + x.ge, 0), V = L.reduce((a, x) => a + x.gv, 0);
+  if (!falta.n || !(G > 0) || !(V > 0)) return false;
+  L.forEach((x) => { x.ge += falta.ge * x.ge / G; x.gv += falta.gv * x.gv / V; });
+  return true;
+}
+
 /* ── o calendário ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
 /** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher, calendário gregoriano), em 'AAAA-MM-DD' */
 function pascoa(ano) {
@@ -126,4 +156,4 @@ function avisoDoDia(x) {
       + '<i>(Alerta automático · executivo Mauriti · regra janela-restricao)</i>' };
 }
 
-module.exports = { MOTIVO_SEM_CONJUNTO, janelaComum, cortaJanela, cortador, desdeAnterior, diasSemConjunto, pascoa, feriados, tipoDoDia, diasSemRestricao, avisoDoDia };
+module.exports = { MOTIVO_SEM_CONJUNTO, faltaUsina, completaUsinas, janelaComum, cortaJanela, cortador, desdeAnterior, diasSemConjunto, pascoa, feriados, tipoDoDia, diasSemRestricao, avisoDoDia };
