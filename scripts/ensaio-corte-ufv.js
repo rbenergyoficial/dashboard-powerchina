@@ -61,19 +61,63 @@ const CONST = (function () {
 })();
 
 /* O fator de cada usina e mes refeito por OUTRA rota: as meias horas publicadas no `ref_hora` (ge, gv e irradiancia valida por usina, a
-   marca de limitacao do conjunto por dia), e nao os acumuladores do gerador. Devolve mes|usina -> { f, n }. */
+   marca de limitacao do conjunto por dia), e nao os acumuladores do gerador. Devolve mes|usina -> { ge, gv, n, duv }.
+   🔴 A meia hora NO LIMITE: o gerador corta em SOL pela irradiancia CRUA e o ref_hora a publica arredondada a inteiro. Em 22/12/2026 as
+   15:30 da M8 vieram com 99,6 (fora no gerador) e sairam como 100 (dentro aqui): 1,0587 x 1,0526, e o ensaio reprovou um fator certo.
+   Publicada em SOL, ela tanto pode ter entrado quanto nao: vai para `duv`, e vale o fator refeito com ou sem cada uma delas (as duas
+   pontas da duvida, nunca o intervalo entre elas). A folga de 0,002 nao muda. */
 function fatorPelaMeiaHora(RH) {
   const lim = new Map((RH.dias || []).map((d) => [d.dia, d])), o = new Map();
   for (const s of RH.serie || []) {
     const d = lim.get(s.dia); if (!d || d.excluido) continue;
-    const k = s.dia.slice(0, 7) + '|' + s.ufv, a = o.get(k) || o.set(k, { ge: 0, gv: 0, n: 0 }).get(k);
+    const k = s.dia.slice(0, 7) + '|' + s.ufv, a = o.get(k) || o.set(k, { ge: 0, gv: 0, n: 0, duv: [] }).get(k);
     for (let i = 0; i < 48; i++) {
       if (d.lim[i] || s.irr[i] == null || s.irr[i] < CONST.SOL || !(s.ge[i] > 0)) continue;
+      if (s.irr[i] - 0.5 < CONST.SOL) { a.duv.push([s.ge[i], s.gv[i] || 0]); continue; }
       a.ge += s.ge[i]; a.gv += s.gv[i] || 0; a.n++;
     }
   }
-  o.forEach((a) => { a.f = a.gv > 0 ? a.ge / a.gv : null; });
   return o;
+}
+/* o fator refeito mais proximo do publicado, entre os possiveis com e sem cada meia hora no limite */
+function fatorPossivel(a, pub) {
+  if (a.duv.length > 12) throw new Error(a.duv.length + ' meias horas no limite de ' + CONST.SOL + ' W/m2 num mes so: a duvida deixou de ser excecao');
+  let m = null;
+  for (let b = 0; b < 1 << a.duv.length; b++) {
+    let ge = a.ge, gv = a.gv;
+    a.duv.forEach((d, i) => { if (b >> i & 1) { ge += d[0]; gv += d[1]; } });
+    if (gv > 0 && (m == null || Math.abs(ge / gv - pub) < Math.abs(m - pub))) m = ge / gv;
+  }
+  return m;
+}
+
+/* 5 · A DIVISAO PROPORCIONAL, numa escrita so (ensaio e plantio chamam a mesma). Num grupo-dia reconciliado o gerador faz
+   cortado = arredonda(bruto publicado x fator) com UM fator para o grupo, e a sobra dos centavos vai para a usina de maior corte. Entao cada
+   linha prende o fator em (cortado ± 0,005) / bruto, e as faixas tem de ter um ponto comum; a de maior corte tem de cair nesse fator, a
+   menos dos centavos (0,005 por usina). 🔴 Ate 23/12/2026 a folga era 0,01 na RAZAO, igual para toda linha: a M4 de 22/12, com 0,06 MWh de
+   bruto e 0,02 de cortado, da 0,333 contra 0,406 das iguais so pelo arredondamento, e o ensaio reprovou uma divisao certa. E a maior razao
+   era ignorada: o corte descarregado a mais numa usina so passava. */
+function julgaDivisao(ufv) {
+  const ruins = [], chaves = new Map();
+  for (const r of ufv) { const k = r.dia + '|' + r.grupo; (chaves.get(k) || chaves.set(k, []).get(k)).push(r); }
+  for (const [k, L] of chaves) {
+    if (!L.every((r) => r.corte_reconciliado)) continue;
+    const fol = 0.005 * (L.length + 1) + 1e-6, eps = 1e-9;   // a sobra: meio centavo por usina
+    const semBruto = L.find((r) => !(r.cortado_bruto_mwh > 0) && r.cortado_mwh > fol);   // so os centavos da sobra podem cair ali (dia de corte ~0)
+    if (semBruto) { ruins.push(k + ' ' + semBruto.ufv + ': corte ' + semBruto.cortado_mwh + ' sem bruto'); continue; }
+    const com = L.filter((r) => r.cortado_bruto_mwh > 0).sort((a, b) => b.cortado_mwh - a.cortado_mwh);
+    if (com.length < 2) continue;
+    // quem levou a sobra: a de maior corte, ou outra a centavos dela (a sobra negativa pode trocar a ordem entre usinas quase iguais)
+    const fecha = (dona) => {
+      let lo = 0, hi = Infinity;
+      for (const r of com) { if (r === dona) continue;
+        lo = Math.max(lo, (r.cortado_mwh - 0.005 - eps) / r.cortado_bruto_mwh); hi = Math.min(hi, (r.cortado_mwh + 0.005 + eps) / r.cortado_bruto_mwh); }
+      return lo <= hi && dona.cortado_mwh >= lo * dona.cortado_bruto_mwh - fol && dona.cortado_mwh <= hi * dona.cortado_bruto_mwh + fol;
+    };
+    if (!com.filter((r) => r.cortado_mwh >= com[0].cortado_mwh - fol).some(fecha))
+      ruins.push(k + ': sem fator comum (' + com.map((r) => r.ufv + ' ' + r.cortado_mwh + '/' + r.cortado_bruto_mwh).join(' · ') + ')');
+  }
+  return { ruins, n: chaves.size };
 }
 
 /* A REGRA da recalibracao, numa escrita so (ensaio e plantio chamam a mesma). Devolve a lista de divergencias. */
@@ -90,9 +134,10 @@ function julgaFator(ufv, refDia, fatMH) {
       if (comparavel && mh && mh.n >= CONST.PISO) ruins.push(r.dia + ' ' + r.ufv + ': sem fator, e o mes tem ' + mh.n + ' meias horas livres de sol');
     } else {
       if (!(r.fator_ref > 0)) { ruins.push(r.dia + ' ' + r.ufv + ': fator_ref ' + r.fator_ref); continue; }
-      if (comparavel && r.fator_ref_mes === r.mes && mh && mh.n >= CONST.PISO && Math.abs(mh.f - r.fator_ref) > 0.002)
-        ruins.push(r.dia + ' ' + r.ufv + ': fator ' + r.fator_ref + ' x ' + mh.f.toFixed(4) + ' refeito das meias horas (' + mh.n + ')');
-      if (comparavel && r.fator_ref_mes === r.mes && mh && mh.n < CONST.PISO)
+      const f = comparavel && r.fator_ref_mes === r.mes && mh && mh.n + mh.duv.length >= CONST.PISO ? fatorPossivel(mh, r.fator_ref) : null;
+      if (f != null && Math.abs(f - r.fator_ref) > 0.002)
+        ruins.push(r.dia + ' ' + r.ufv + ': fator ' + r.fator_ref + ' x ' + f.toFixed(4) + ' refeito das meias horas (' + mh.n + (mh.duv.length ? ' + ' + mh.duv.length + ' no limite' : '') + ')');
+      if (comparavel && r.fator_ref_mes === r.mes && mh && mh.n + mh.duv.length < CONST.PISO)
         ruins.push(r.dia + ' ' + r.ufv + ': fator do proprio mes com ' + mh.n + ' meias horas, abaixo do piso ' + CONST.PISO);
       if (r.fator_ref_mes > r.mes) ruins.push(r.dia + ' ' + r.ufv + ': fator emprestado de mes POSTERIOR (' + r.fator_ref_mes + ')');
     }
@@ -155,7 +200,35 @@ function julga(agg, ufv) {
   return ruins;
 }
 
+/* 0 · CASOS FIXOS das duas folgas do arredondamento (22/12/2026): nao dependem do dado do dia, que muda a cada rodada. Os numeros sao os
+   publicados naquele dia (PPA) e um mes de 80 meias horas com uma no limite de sol. */
+function casosFixos() {
+  const L = (o) => Object.entries(o).map(([u, [b, c]]) => ({ dia: '2026-12-22', mes: '2026-12', ufv: u, grupo: 'PPA', cortado_bruto_mwh: b, cortado_mwh: c, corte_reconciliado: 1 }));
+  const ppa = { M2: [22.47, 9.13], M3: [44.95, 18.27], M4: [0.06, 0.02], M5: [53.83, 21.88], M6: [60.98, 24.8], M8: [0, 0] };
+  const div = (troca) => julgaDivisao(L(Object.assign({}, ppa, troca))).ruins.length;
+  const ge = new Array(48).fill(0), gv = new Array(48).fill(0), irr = new Array(48).fill(0);
+  for (let i = 14; i < 34; i++) { ge[i] = 40; gv[i] = 38; irr[i] = 900; }
+  const s1 = { dia: '2026-12-22', ufv: 'M8', ge: ge.slice(), gv: gv.slice(), irr: irr.slice() };
+  s1.ge[34] = 6; s1.gv[34] = 38; s1.irr[34] = CONST.SOL;
+  const dias = ['19', '20', '21'].map((d) => ({ dia: '2026-12-' + d, ufv: 'M8', ge, gv, irr })), lim = new Array(48).fill(0);
+  const RH = { serie: dias.concat([s1]), dias: dias.concat([s1]).map((x) => ({ dia: x.dia, lim })) }, mh = fatorPelaMeiaHora(RH);
+  const fat = (f) => julgaFator([{ dia: '2026-12-22', mes: '2026-12', ufv: 'M8', fator_ref: f, fator_ref_mes: '2026-12' }], [], mh).length;
+  const sem = 3200 / 3040, com = 3206 / 3078;
+  return [
+    ['divisao de 22/12 passa', div({}) === 0],
+    ['0,06 MWh de bruto com 0,05 de corte reprova', div({ M4: [0.06, 0.05] }) > 0],
+    ['corte sem bruto reprova', div({ M8: [0, 0.3] }) > 0],
+    ['5 MWh a mais so na usina de maior corte reprova', div({ M6: [60.98, 29.8] }) > 0],
+    ['0,3 MWh passados de uma usina a outra reprova', div({ M2: [22.47, 8.83], M3: [44.95, 18.57] }) > 0],
+    ['meia hora no limite fora do fator passa', fat(Math.round(sem * 1e4) / 1e4) === 0],
+    ['meia hora no limite dentro do fator passa', fat(Math.round(com * 1e4) / 1e4) === 0],
+    ['fator entre as duas pontas reprova', fat(Math.round((sem + com) / 2 * 1e4) / 1e4) > 0],
+    ['fator 0,5 % fora reprova', fat(Math.round(sem * 1.005 * 1e4) / 1e4) > 0],
+  ];
+}
+
 (async () => {
+  for (const [nome, ok] of casosFixos()) if (ok) console.log('  ✓ caso fixo: %s', nome); else nok('caso fixo: ' + nome);
   const j = await getJSON('executivo.json');
   const agg = j.corte_diario || [], ufv = j.corte_diario_ufv || [];
   console.log('corte_diario %d linhas · corte_diario_ufv %d linhas', agg.length, ufv.length);
@@ -204,25 +277,25 @@ function julga(agg, ufv) {
   else console.log('  ✓ aritmetica: o percentual sai do potencial e do cortado da propria linha (%d)', ufv.length);
 
   // 5 · A RECONCILIACAO E PROPORCIONAL — nao pode haver usina favorecida
-  // Dentro de um grupo-dia reconciliado, cortado/bruto tem de ser o MESMO fator em todas as usinas,
-  // menos a de maior corte, que recebe a sobra de arredondamento. Sem esta guarda, um ajuste que
-  // fechasse o total descarregando tudo numa usina passaria pelo teste de fechamento.
-  const chaves = new Map();
-  for (const r of ufv) { const k = r.dia + '|' + r.grupo; (chaves.get(k) || chaves.set(k, []).get(k)).push(r); }
-  let desproporcional = 0;
-  for (const [k, L] of chaves) {
-    if (!L.every(r => r.corte_reconciliado)) continue;
-    const com = L.filter(r => r.cortado_bruto_mwh > 0.05);
-    if (com.length < 2) continue;
-    const fs_ = com.map(r => r.cortado_mwh / r.cortado_bruto_mwh).sort((a, b) => a - b);
-    // fora a linha da sobra, o fator e unico; a folga cobre o centavo distribuido
-    if (fs_[fs_.length - 2] - fs_[0] > 0.01) { desproporcional++; if (desproporcional <= 3) console.error('      ' + k + ': fatores ' + fs_.map(x => x.toFixed(4)).join(' ')); }
-  }
-  if (desproporcional) nok('reconciliacao desproporcional em ' + desproporcional + ' grupo-dia');
-  else console.log('  ✓ reconciliacao proporcional em %d grupo-dia', chaves.size);
+  // Dentro de um grupo-dia reconciliado, cortado/bruto tem de ser o MESMO fator em todas as usinas, a menos do arredondamento publicado
+  // (ver julgaDivisao). Sem esta guarda, um ajuste que fechasse o total descarregando tudo numa usina passaria pelo teste de fechamento.
+  const dv = julgaDivisao(ufv);
+  if (dv.ruins.length) { nok('reconciliacao desproporcional em ' + dv.ruins.length + ' caso(s):'); dv.ruins.slice(0, 8).forEach((x) => console.error('      ' + x)); }
+  else console.log('  ✓ reconciliacao proporcional em %d grupo-dia', dv.n);
 
   // 6 · PROVA QUE REPROVA — defeitos plantados sobre copia sadia do proprio blob
   const copia = () => JSON.parse(JSON.stringify(ufv));
+  {
+    // 1 % do corte da segunda usina vai para a de maior corte: o total do grupo nao muda, e o fechamento nao ve
+    const L = copia(), r = L.filter((x) => x.grupo === 'PPA' && x.corte_reconciliado).sort((a, b) => b.cortado_mwh - a.cortado_mwh)[0];
+    const G = r ? L.filter((x) => x.dia === r.dia && x.grupo === 'PPA').sort((a, b) => b.cortado_mwh - a.cortado_mwh) : [];
+    if (G.length < 2 || !(G[1].cortado_mwh > 5)) nok('plantio "corte passado de uma usina a outra" sem alvo — nao julgou a guarda');
+    else {
+      const d = r2(G[1].cortado_mwh * 0.01); G[1].cortado_mwh = r2(G[1].cortado_mwh - d); G[0].cortado_mwh = r2(G[0].cortado_mwh + d);
+      if (julgaDivisao(L).ruins.length) console.log('  ✓ reprova o plantio: %s MWh passados da %s para a %s em %s', d, G[1].ufv, G[0].ufv, r.dia);
+      else nok('plantio "corte passado de uma usina a outra" passou — a guarda nao mede');
+    }
+  }
   const plantios = [
     // a linha mudada tem de ter corte: a primeira do PPA pode vir com corte ~0 e o grupo nao mudar de percentual (corte-ufv-recalibrado)
     ['uma usina fora do grupo certo', L => { const r = L.find(x => x.grupo === 'PPA' && x.cortado_mwh > 5); r.grupo = 'ML'; return r; }],
