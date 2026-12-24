@@ -1,0 +1,51 @@
+name: Dados de 5 minutos por mes -> intervalos/AAAA-MM.json e intervalos/indice.json
+
+# Lote intervalos-dados: o que as paginas de intervalos do Relatorio de Desempenho leem. Um arquivo por mes no conteiner privado.
+on:
+  schedule:
+    # 01:33 e de 06:33 a 20:33 BRT: 20 min depois do executivo.yml (:13), que grava o corte por usina e a referencia por hora que este le.
+    # Cada rodada le so o dia de hoje dos medidores; a da madrugada fecha a vespera. A estacao entra na primeira rodada depois da ponte.
+    - cron: '33 4,9-23 * * *'
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: 'reler os ultimos N dias dos medidores (vazio = so o que falta)'
+        required: false
+        default: ''
+      meses:
+        description: 'refazer estes meses, separados por virgula (2026-08,2026-09)'
+        required: false
+        default: ''
+concurrency:
+  # por branch: um dispatch de outra branch (que falha na guarda do main) nao cancela nem desloca a fila do main
+  group: gen-intervalos-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Fora do main o Entra recusa a troca do token: este passo falha antes, dizendo a causa. A ref vem da variavel de ambiente.
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: '20' }
+      - run: npm i @azure/storage-blob@12
+      # a regra num mundo forjado, com 11 defeitos plantados, e o gerador de verdade numa pasta (sem rede, sem credencial)
+      - name: Ensaio · dados de 5 minutos por mes (sem rede)
+        run: node scripts/ensaio-intervalos.js
+      - name: Gerar os meses e o indice
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          DIAS: ${{ inputs.dias }}
+          MESES: ${{ inputs.meses }}
+        run: node scripts/gen-intervalos.js

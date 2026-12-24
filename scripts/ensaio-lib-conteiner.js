@@ -45,6 +45,7 @@ const MIGRADOS = {
   'irradiancia-ons.yml': { 'gen-irradiancia-ons.js': null },
   'sager-disp.yml': { 'gen-sager-disp.js': null, 'gen-sager-painel.js': null },
   'fprod.yml': { 'gen-fprod.js': null },                                                       // fprod-auto (20/11/2026): ja nasce sem a chave
+  'intervalos.yml': { 'gen-intervalos.js': null },                                             // intervalos-dados (24/12/2026): ja nasce sem a chave
   'way2-mes.yml': { 'gen-way2-mes.js': null },                                                 // etapa 4, os de 10 e 15 min e de hora em hora
   'way2-agg.yml': { 'gen-way2-agg.js': null, 'gen-fontes-saude.js': null },
   'trafo-medidor.yml': { 'gen-trafo-way2.js': null },
