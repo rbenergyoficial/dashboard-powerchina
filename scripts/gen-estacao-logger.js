@@ -25,6 +25,10 @@
  *    Comparativo. Guarda: a irradiancia no plano dele e a do `estacao_logger_30min.json` (duas leituras do mesmo arquivo) sao a
  *    mesma meia hora a meia hora; divergiu, nada e gravado.
  *
+ * 🔴 A MEIA HORA POR MES (lib-estacao-meses, 25/12/2026, lote estacao-dados): `estacao_30min_AAAA_MM.json` (um por mes, com a leitura
+ *    impossivel vazia) e `estacao_rosa.json` (a rosa dos ventos somada por mes), para as paginas da estacao do Relatorio de Desempenho.
+ *    Vao por ULTIMO: se a guarda deles parar, os outros arquivos ja foram gravados. Primeiro os meses, a rosa por fim.
+ *
  * Env: a credencial pela lib-conteiner (DADOS_STORAGE, ou o OIDC do job) · RAW=backup-dados-scada · PREFIXO=Estacao_Meteorologica_Logger/ · OUT=dados
  *      LOCAL_DIR=<pasta> le os arquivos de uma pasta local em vez do container · LOCAL_OUT_DIR=<pasta> grava ali
  *      CACHE_BLOB_DIR (lib-cache-blob): so o arquivo novo vem pela rede
@@ -35,6 +39,7 @@ const zlib = require('zlib');
 const L = require('./lib-estacao-logger');
 const T = require('./lib-estacao-tudo');
 const S30 = require('./lib-estacao-30min');   // lote fonte-pr-logger: a solarimetria inteira em meia hora, para o gen-irradiancia
+const MESES = require('./lib-estacao-meses');   // lote estacao-dados: a meia hora por mes e a rosa dos ventos, para o Relatorio de Desempenho
 const DIAS_10MIN = 14;   // o registro de 10 min publicado por estacao (o resto vai no resumo do dia)
 
 const RAW = process.env.RAW || 'backup-dados-scada';
@@ -165,6 +170,13 @@ async function main() {
     faixas: Object.fromEntries(T.VARS.map(([k, c, f]) => [k, f])), serie: serieDia });
   console.log('estacao_dia.json: ' + serieDia.length + ' estacao-dias · ' + Math.round(kbD / 1024) + ' KB gzip · 10 min: '
     + Object.entries(est10).map(([k, b]) => k + ' ' + Math.round(b / 1024) + ' KB').join(', '));
+  /* a meia hora por mes e a rosa dos ventos (lib-estacao-meses) */
+  const pm = MESES.faz(R30), erros = MESES.confere(pm, col);
+  if (erros.length) throw new Error('estacao por mes: ' + erros.length + ' falha(s), nada por mes gravado: ' + erros.slice(0, 3).join('; '));
+  let kbM = 0;
+  for (const o of pm.meses) kbM += await escreve('estacao_30min_' + o.mes.replace('-', '_') + '.json', Object.assign({ gerado_em: obj.gerado_em }, o));
+  await escreve('estacao_rosa.json', { gerado_em: obj.gerado_em, faixas: MESES.FAIXAS, rumos: MESES.RUMOS, passo: 'meia hora', estacoes: pm.rosa });
+  console.log('estacao por mes: ' + pm.meses.length + ' meses, ' + pm.meses[0].mes + ' a ' + pm.meses[pm.meses.length - 1].mes + ' · ' + Math.round(kbM / 1024) + ' KB gzip · rosa dos ventos');
   console.log(NOME + ': ' + serie.length + ' meias horas · ' + Object.keys(est).length + ' estacoes · ' + sel.length + ' arquivos · '
     + conflito.n + ' conflitos · ' + Math.round(kb / 1024) + ' KB gzip');
   for (const [k, e] of Object.entries(est)) console.log('  ' + k + ' (' + e.arquivo + '): ' + e.meias_horas + ' meias horas, ' + e.primeira + ' a ' + e.ultima);

@@ -48,6 +48,9 @@ jobs:
       # le para as telas e o PR: media das tres medias de 10 min, tudo-ou-nada; com plantios (amostra, incompleta, chuva, direcao)
       - name: Ensaio · a solarimetria do datalogger em meia hora (sem rede)
         run: node scripts/ensaio-irr-datalogger.js --lib
+      # lote estacao-dados: a meia hora cortada por mes e a rosa dos ventos (lib-estacao-meses); virada do ano, leitura impossivel, com plantios
+      - name: Ensaio · a meia hora por mes e a rosa dos ventos (sem rede)
+        run: node scripts/ensaio-estacao-meses.js
       # 💰 ~4 mil arquivos de 128 KB: so o arquivo novo vem pela rede (lib-cache-blob.js); cache proprio deste workflow
       - name: Restaurar a copia do backup-dados-scada
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
@@ -55,7 +58,7 @@ jobs:
           path: .cache-blob
           key: backup-dados-scada-estacao-${{ github.run_id }}
           restore-keys: backup-dados-scada-estacao-
-      - name: Gerar estacao_logger_30min.json, estacao_tudo_30min.json, estacao_dia.json e estacao_10min_M<usina>.json
+      - name: Gerar estacao_logger_30min.json, estacao_tudo_30min.json, estacao_dia.json, estacao_10min_M<usina>.json e a meia hora por mes
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
