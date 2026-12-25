@@ -1,0 +1,35 @@
+name: Auditoria de dados do SIGO -> auditoria_*.json
+on:
+  schedule:
+    - cron: '20 11 * * *' # 08:20 BRT — depois da leitura dos inversores (07:02), do historico do medidor (00:40) e do SAGER (04:47)
+  workflow_dispatch:
+concurrency:
+  group: gen-auditoria-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    # Sem a chave da conta: le e grava pela lib-conteiner com o token do proprio job (como o sager-disp.yml).
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 20
+    steps:
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: '20' }
+      - run: npm i @azure/storage-blob@12
+      - run: python3 -m pip install --quiet numpy==2.1.3
+      - name: Ensaio · auditoria de dados (conferencia, avisos e plantios, sem rede)
+        run: node scripts/ensaio-auditoria.js
+      - name: Gerar auditoria_*.json
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/gen-auditoria.js
