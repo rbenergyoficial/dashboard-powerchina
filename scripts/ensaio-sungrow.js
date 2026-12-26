@@ -79,14 +79,14 @@ const HH = []; for (let m = 0; m < 1440; m += 5) HH.push(String(Math.floor(m / 6
 const perfil = (k, f) => { const h = k / 12; return h < 6 || h > 18 ? 0 : Math.round(300000 * f * Math.sin(Math.PI * (h - 6) / 12) ** 2); };  // W
 // `dias` e `corte` ([primeiro, ultimo] indice de 5 min lido em cada dia) fazem o logger que entra ou para no meio do dia
 // `cod` ({dia: {indice: codigo}}) escreve um codigo de falha naquela amostra; `q` da as grandezas do inversor: t (0,1 °C),
-// iso (kΩ), ef (0,01 %) e lim ([de, ate) indices com potencia limitada)
+// iso (kΩ), ef (0,01 %), lim ([de, ate) indices com potencia limitada) e mudo ({dia: indice}: a amostra lida sem geracao)
 function csvInversor(vida0, f, ordem, dias, corte, cod, q) {
   q = q || {};
   const linhas = [];
   let vida = vida0;
   for (const d of (dias || DIAS)) { let dia = 0;
     HH.forEach((h, k) => { if (corte && corte[d] && (k < corte[d][0] || k > corte[d][1])) return;
-      const p = perfil(k, f); const e = p / 12 / 1000; vida += e; dia += e;
+      const p = q.mudo && q.mudo[d] === k ? 0 : perfil(k, f); const e = p / 12 / 1000; vida += e; dia += e;
       const v = { 'Horário': d + ' ' + h + ':00', 'Potência ativa nominal': 3200, 'Status do dispositivo': p ? 0 : 0x1400, 'Modo de potência limitada': q.lim && k >= q.lim[0] && k < q.lim[1] ? 1 : 0,
         'Geração de energia ao longo do dia': Math.round(dia * 10), 'Geração total': Math.round(vida * 10), 'Temperatura de ar interna': q.t || 450,
         'Potência CC total': Math.round(p * 1.015), 'Potência ativa total': p, 'Status de operação do inversor': p ? 4 : 0, 'Código de falha': (cod && cod[d] && cod[d][k]) || 0,
@@ -138,7 +138,25 @@ function casosMppt(SL) {
     + ' (i11 ' + a.i[10] + ') · dia de 5 ' + (b === null ? 'nulo' : 'ENTROU') + ', de 6 ' + (c ? c.n : 'nulo') + ' · coluna faltando ' + (estourou ? 'estoura' : 'NAO estoura') };
 }
 
+/* a janela do dia na LIB, com a data real dos casos (sungrow-dia-inteiro, 26/12/2026). Cada linha: t0, t1, ini, fim e o que a regra diz */
+function casosJanela(SL) {
+  const L = (d, n, t0, t1, ini, fim) => Array.from({ length: n }, () => ({ d, t0, t1, ini, fim }));
+  const bom = L('A', 15, '00:00', '23:55', '05:30', '17:40'), dia = [...bom, ...L('A', 22, '14:45', '23:55', '14:50', '17:40'), ...bom];   // M5/TS7 em 08/12
+  const noite = [...L('B', 30, '00:00', '23:55', '05:20', '17:55'), ...L('B', 11, '00:00', '23:55', '05:30', '23:55'), ...L('B', 11, '00:00', '23:55', '00:00', '17:40')];   // M8/TS2 em 20 e 21/12
+  const par = [...L('C', 1, '00:00', '23:55', '05:30', '17:30'), ...L('C', 1, '00:00', '23:55', '05:40', '17:40'), ...L('C', 5, '00:00', '23:55', null, null)];
+  const J = SL.janelaDoParque([...noite, ...dia, ...par]), a = J.get('A') || {}, b = J.get('B') || {}, c = J.get('C') || {};
+  const v = (t0, t1) => SL.viuJanela({ t0, t1 }, J.get('A'));
+  const ok = J.size === 3 && a.ini === '05:30' && a.fim === '17:40' && b.ini === '05:20' && b.fim === '17:55' && c.ini === '05:30' && c.fim === '17:40'
+    && v('00:00', '23:55') && !v('14:45', '23:55') && !v('00:00', '12:30') && !v('05:30', '23:55') && !v('00:00', '17:40') && v('05:25', '17:45')
+    && SL.viuJanela({ t0: '00:00', t1: '23:55' }, undefined) === false && SL.janelaDoParque([]).size === 0
+    // o dia inteiro: normal; o M5/TS7 (a do inversor fecha, a do parque nao); a leitura que comeca as 05:25 ja gerando (a do parque fecha, a do inversor nao); sem parque
+    && SL.diaInteiro({ t0: '00:00', t1: '23:55' }, { ini: '05:30', fim: '17:40' }, a) && !SL.diaInteiro({ t0: '14:45', t1: '23:55' }, { ini: '14:50', fim: '17:40' }, a)
+    && !SL.diaInteiro({ t0: '05:25', t1: '23:55' }, { ini: '05:25', fim: '17:40' }, a) && SL.diaInteiro({ t0: '00:00', t1: '23:55' }, { ini: '05:30', fim: '17:40' }, undefined);
+  return { ok, txt: ['A', 'B', 'C'].map((d) => d + ' ' + (J.get(d) || {}).ini + '-' + (J.get(d) || {}).fim).join(' · ') };
+}
+
 console.log('\n2 · lib-sungrow');
+{ const m = casosJanela(S); ok(m.ok, 'janela de geracao do parque: mediana dos inversores que geraram, fora do comum nao desloca, pontas estritas: ' + m.txt); }
 { const m = casosMppt(S); ok(m.ok, 'tensao dos MPPT na lib: piso estrito de 3 A, minimos de 6, mediana, instante com um so MPPT e limitacao fora: ' + m.txt); }
 { const a = S.le(csvInversor(800000, 1, INV_COLS)), embaralhado = [INV_COLS[0], ...INV_COLS.slice(1).reverse()];
   const b = S.le(csvInversor(800000, 1, embaralhado));
@@ -253,7 +271,8 @@ for (const x of [...INVS, PARADO]) x.dia0 = DIAS[0];
 Object.assign(INVS[0], { q: { t: 450, iso: 500, ef: 9870, mppt: { 3: 0.966 }, str: { 5: 0.45 } } }); Object.assign(INVS[1], { q: { t: 470, iso: 300, ef: 9850, mpptI: { 7: 0.5 } } });
 Object.assign(INVS[2], { q: { t: 520, iso: 800, ef: 9880, lim: [120, 180] } }); Object.assign(INVS[3], { q: { t: 430, iso: 450, ef: 9860 } });
 PARADO.q = { t: 400, iso: 900, ef: 9870 };
-/* o DIA MISTO: o 505 (TS5) inteiro em 28/09 e parcial em 29/09 (logger ate 12:30), com a temperatura mais alta e o
+/* o DIA MISTO: o 505 (TS5) inteiro em 28/09 e parcial em 29/09 (logger ate 12:30, a ultima amostra SEM geracao: a janela dele se fecharia
+   sozinha, e so a do parque o reprova, como o M5/TS7 em 08/12), com a temperatura mais alta e o
    isolamento mais baixo da usina; no resumo de 29/09 ele NAO pode entrar nas grandezas fisicas */
 const MISTO = { sn: 'A0000000505', pos: 'M1/TS5/INV05', v0: 860000, f: 0.90, dia0: DIAS[0], q: { t: 600, iso: 100, ef: 9800 } };
 const TODOS = [...INVS, PARADO, VELHO, MISTO];
@@ -271,7 +290,7 @@ mk(path.join(RAW, 'M10', 'TS05', '01 A 05')); mk(path.join(RAW, 'M10', 'TS05', '
 fs.writeFileSync(path.join(RAW, 'M10', 'TS05', '01 A 05', '28.09 A 30.09.zip'), zip([...INVS, PARADO].map((x, i) =>
   ({ nome: 'hiscsv/HIS_' + x.sn + '_202609280000_202609302355.csv', dados: csvInversor(x.v0, x.f, INV_COLS, null, null, COD[x.sn], x.q), metodo: i % 2 ? 8 : 0 }))));
 fs.writeFileSync(path.join(RAW, 'M10', 'TS05', '01 A 05', '28.09 A 29.09.zip'), zip([{ nome: 'hiscsv/HIS_' + MISTO.sn + '_202609280000_202609292355.csv',
-  dados: csvInversor(MISTO.v0, MISTO.f, INV_COLS, ['2026-09-28', '2026-09-29'], { '2026-09-29': [0, 150] }, null, MISTO.q), metodo: 8 }]));
+  dados: csvInversor(MISTO.v0, MISTO.f, INV_COLS, ['2026-09-28', '2026-09-29'], { '2026-09-29': [0, 150] }, null, { ...MISTO.q, mudo: { '2026-09-29': 150 } }), metodo: 8 }]));
 fs.writeFileSync(path.join(RAW, 'M10', 'TS05', '01 A 05', '00 parcial.zip'), zip([{ nome: 'hiscsv/HIS_' + INVS[1].sn + '_202609280000_202609281100.csv',
   dados: csvInversor(INVS[1].v0, INVS[1].f, INV_COLS, ['2026-09-28'], { '2026-09-28': [0, 132] }, null, { mppt: { 2: 0.9 } }), metodo: 8 }]));
 fs.writeFileSync(path.join(RAW, 'M10', 'TS05', '01 A 05', '29.09 B.zip'), zip([{ nome: 'hiscsv/HIS_' + INVS[0].sn + '_202609290000_202609291100.csv',
@@ -372,7 +391,7 @@ const lidosFundo = (log) => { const m = log.match(/busca funda: (\d+) export/); 
 /* o CENARIO inteiro, cinco rodadas; o gerador de verdade e cada plantio passam por ele todo */
 function cenario(gen, lib) {
   const R = { txt: {} };
-  { const q = require.resolve(lib || './lib-sungrow.js'); delete require.cache[q]; R.okLibMppt = casosMppt(require(q)).ok; delete require.cache[q]; }
+  { const q = require.resolve(lib || './lib-sungrow.js'); delete require.cache[q]; R.okLibMppt = casosMppt(require(q)).ok; R.okLibJanela = casosJanela(require(q)).ok; delete require.cache[q]; }
   for (const n of fs.readdirSync(OUT)) fs.rmSync(path.join(OUT, n), { recursive: true, force: true });
   // a irradiancia que a disponibilidade (lib-sungrow-disp) le; o ensaio dela e o ensaio-sungrow-disp.js
   grava('estacao_logger_30min.json', ESTACAO);
@@ -674,9 +693,14 @@ planta('identificar pela pasta', "if (hits.length === 1) { const a = ident[sn];"
   "if (hits.length === 1) { hits[0] = o.ufv + '/' + o.pasta + '/' + hits[0].split('/')[2]; } if (hits.length === 1) { const a = ident[sn];", 'okId');
 planta('logger pela pasta', "tsDoLogger[sn] = H.tsLogger[sn] || { ts: o.pasta, por: 'pasta', dias: 0, de: dias };",
   "tsDoLogger[sn] = { ts: o.pasta, por: 'pasta', dias: 0, de: dias };", 'okPid');
-planta('dia inteiro presumido', 'x.parcial = !j || !(x.t0 < j.ini && x.t1 > j.fim);', 'x.parcial = false;', 'okConf');
-planta('janela vista so na partida', 'x.parcial = !j || !(x.t0 < j.ini && x.t1 > j.fim);', 'x.parcial = !j || !(x.t0 < j.ini);', 'okConf');
-planta('janela vista so na parada', 'x.parcial = !j || !(x.t0 < j.ini && x.t1 > j.fim);', 'x.parcial = !j || !(x.t1 > j.fim);', 'okConf');
+planta('dia inteiro presumido', 'x.parcial = !S.diaInteiro(x, j, janParque.get(x.d));', 'x.parcial = false;', 'okConf');
+planta('so a janela do proprio inversor (o M5/TS7 de 08/12)', 'x.parcial = !S.diaInteiro(x, j, janParque.get(x.d));', 'x.parcial = !S.diaInteiro(x, j);', 'okInv');
+plantaLib('so a janela do parque', 'viuJanela(x, j) && (!p || viuJanela(x, p))', '(!p || viuJanela(x, p))', 'okLibJanela');
+plantaLib('janela vista so na partida', '!!j && x.t0 < j.ini && x.t1 > j.fim', '!!j && x.t0 < j.ini', 'okConf');
+plantaLib('janela vista so na parada', '!!j && x.t0 < j.ini && x.t1 > j.fim', '!!j && x.t1 > j.fim', 'okConf');
+plantaLib('janela do parque pelos extremos (o M8/TS2 de 20/12)', 'ini: o.i[(n - 1) >> 1], fim: o.f[n >> 1]', 'ini: o.i[0], fim: o.f[n - 1]', 'okLibJanela');
+plantaLib('mediana sem ordenar a partida', 'o.i.sort(); ', '', 'okLibJanela');
+plantaLib('mediana de numero par pelo lado que reprova mais', 'fim: o.f[n >> 1]', 'fim: o.f[(n - 1) >> 1]', 'okLibJanela');
 planta('sem geracao = parcial', 'const j = x.ini ? { ini: x.ini, fim: x.fim } : jan.get(x.d);', 'const j = x.ini ? { ini: x.ini, fim: x.fim } : null;', 'okParado');
 planta('linha sem t0/t1 tratada como inteira', 'x.parcial = null; continue;', 'x.parcial = false; continue;', 'okNula');
 planta('grandeza de dia parcial no resumo', 'const inteiros = R.filter((r) => r.p === 0);', 'const inteiros = R;', 'okSaudeResumo');

@@ -567,8 +567,12 @@ async function* adiante(lista, n) {
      DEPOIS da parada: a janela de geracao foi vista nas duas pontas (t0 < ini e t1 > fim). Sem geracao no dia, a janela e
      a da usina no mesmo dia (do primeiro ini ao ultimo fim); sem nenhuma, nada prova o dia inteiro. Nenhum numero
      escolhido: o logger que parou as 16:05 (M9, 30/09) tem fim = t1 e sai parcial; o dia com uma amostra a 00:00 (01 e
-     02/10) tambem. Linha sem t0/t1 nao foi apurada (null) */
+     02/10) tambem. Linha sem t0/t1 nao foi apurada (null).
+     🔴 E A JANELA DO PARQUE TAMBEM (sungrow-dia-inteiro, 26/12/2026): so com a do proprio inversor, a leitura que VOLTA no meio do dia com
+     uma amostra ainda sem geracao se provava sozinha. M5/TS7 em 08/12: t0 14:45, ini 14:50, dia "inteiro" com 8,8 MWh dos 50,7 do contador
+     de vida, e o medidor 39 MWh acima dos inversores. A referencia de fora e a mediana do parque (lib-sungrow.janelaDoParque) */
   let nParc = 0;
+  const janParque = S.janelaDoParque(Object.values(porU).flat());
   for (const L of Object.values(porU)) {
     const jan = new Map();
     for (const x of L) if (x.ini) { const j = jan.get(x.d) || jan.set(x.d, { ini: x.ini, fim: x.fim }).get(x.d);
@@ -576,7 +580,7 @@ async function* adiante(lista, n) {
     for (const x of L) {
       if (x.t0 == null || x.t1 == null) { x.parcial = null; continue; }
       const j = x.ini ? { ini: x.ini, fim: x.fim } : jan.get(x.d);
-      x.parcial = !j || !(x.t0 < j.ini && x.t1 > j.fim);
+      x.parcial = !S.diaInteiro(x, j, janParque.get(x.d));
       if (x.parcial) nParc += 1;
     }
   }

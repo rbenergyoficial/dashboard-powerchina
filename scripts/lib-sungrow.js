@@ -282,4 +282,19 @@ function diaEstacao(cab, linhas, onde) {
   return out;
 }
 
-module.exports = { le, tipo, col, num, diaInversor, mpptDoDia, MPPT, seriePid, diaPid, diaEstacao, PID_COLS, energiaDoDia, passosDoDia, FAIXAS, familia };
+/* a janela de geracao do PARQUE em cada dia: a mediana da primeira e da ultima amostra gerando dos inversores que geraram (a de baixo na
+   partida, a de cima na parada: com numero par, a que exige menos). Mediana, e nao os extremos: em 20 e 21/12/2026 onze inversores do
+   M8/TS2 com amostra gerando as 23:55 e as 00:00 esticavam a janela da usina e reprovavam 309 inversores-dia bons */
+function janelaDoParque(linhas) {
+  const por = new Map();
+  for (const x of linhas) if (x.ini && x.fim) { const o = por.get(x.d) || por.set(x.d, { i: [], f: [] }).get(x.d); o.i.push(x.ini); o.f.push(x.fim); }
+  return new Map([...por].map(([d, o]) => { o.i.sort(); o.f.sort(); const n = o.i.length;
+    return [d, { ini: o.i[(n - 1) >> 1], fim: o.f[n >> 1] }]; }));
+}
+/* o logger viu a janela inteira: tem amostra antes da partida e depois da parada */
+const viuJanela = (x, j) => !!j && x.t0 < j.ini && x.t1 > j.fim;
+/* o dia inteiro: viu a janela `j` do inversor E a do parque `p`. A do parque pega a leitura que volta sem geracao; a do inversor, a que comeca
+   ja gerando antes da mediana. Dia em que ninguem no parque gerou nao tem `p` */
+const diaInteiro = (x, j, p) => viuJanela(x, j) && (!p || viuJanela(x, p));
+
+module.exports = { janelaDoParque, viuJanela, diaInteiro, le, tipo, col, num, diaInversor, mpptDoDia, MPPT, seriePid, diaPid, diaEstacao, PID_COLS, energiaDoDia, passosDoDia, FAIXAS, familia };
