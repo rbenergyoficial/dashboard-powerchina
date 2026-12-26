@@ -225,6 +225,61 @@ R30.forEach((x) => f.push('26-30/11 errou: ' + x));
 console.log('   26/11 a 30/11 pela soma (27/11 real): ' + (R30.length ? R30.length + ' erro(s)'
   : 'passa com 26 (11 com disp acima da geracao); republicado certo nao troca; outro numero e outro dia param; a lista troca os mesmos'));
 
+/* 24/12/2026 PELA SOMA (PROMOVER ref-dia-2412, 26/12/2026): o dia REAL (parcelas das nove usinas e gref, disp e geracao do conjunto). Seis
+   patamares sem uma ou duas usinas, com a disp ACIMA da geracao em todos. Republicado certo nao troca; outro numero ou outro dia para. */
+const P24 = {
+  10: [0.15,0,0,0.17,0.17,0.17,0,0.16,0], 11: [2.36,1.13,1.9,2.71,2.07,1.96,0.58,2.45,0.39], 12: [8.5,4.31,7.41,8.47,9.11,8.63,2.34,10.06,1.83],
+  13: [24.51,13.22,20.64,24.27,24.51,23.57,4.79,22.19,4.19], 14: [33.5,17.93,26.25,34.71,37.38,35.79,7.37,32.96,6.24],
+  15: [38.52,19.82,30.15,37.06,41.94,40.11,8.61,37.94,7.11], 16: [43.46,21.44,36.28,42.07,43.08,42.15,10.71,46.47,8.81],
+  17: [39.67,21.34,32.22,39.74,44.35,44.16,10.35,44.64,8.31], 18: [38.36,19.97,30.12,37.11,41.6,41.48,10.04,43.48,8],
+  19: [35.16,20.01,27.5,34.01,42.83,43.6,9.78,42.16,7.96], 20: [36.73,17.44,28.75,34.57,39.64,40.82,11.18,47.41,8.89],
+  21: [41.21,20.98,36.12,39.96,38.38,37.08,12.48,48.78,9.49], 22: [44.14,21.96,37.24,40.95,44.18,42.38,12.33,48.73,9.44],
+  23: [47.52,23.08,41.62,44.62,48.37,48.27,12.29,48.45,9.4], 24: [47.58,23.04,41.36,44.93,48.56,48.43,9.43,44.88,8.12],
+  25: [46.48,21.94,36.84,42.88,47.65,47.66,11.9,48.63,9.61], 26: [39.59,16.76,34.38,38.05,48.2,47.51,11.71,48.47,9.52],
+  27: [42.24,23.45,32.37,38.52,48.08,43.2,10.35,43.73,8.32], 28: [46.01,20.65,35.9,38.2,44.93,44.96,9.04,44.21,8.33],
+  29: [43.41,22.79,37.38,42.61,30.49,43.82,10.3,41.13,8.38], 30: [44.7,21.75,35.89,41.23,46.08,43.8,11.25,41.24,8.83],
+  31: [42.18,20.97,33.55,39.33,42.92,41.28,10.38,43.42,8.53], 32: [36.21,18.03,28.67,33.4,36.04,34.35,8.19,37.08,6.98],
+  33: [22.14,10.46,17.62,20.66,21.73,20.69,3.56,22.76,3.51], 34: [8.02,3.54,6.11,7.96,8.92,8.21,1.78,10.43,1.85],
+  35: [0.94,0.41,0.84,0.82,1.21,1.02,0,1.56,0] };
+const C24 = {
+  8: ['0.0','343.174','0.0'], 9: ['0.0','343.039','0.0'], 10: ['0.821','244.737','0.0'], 11: ['15.553','343.092','14.527'],
+  12: ['43.192','244.954','59.395'], 13: ['119.064','244.954','100.49'], 14: ['232.129','343.174','121.412'], 15: ['261.27','342.669','172.901'],
+  16: ['251.008','294.37','185.109'], 17: ['245.089','294.427','185.056'], 18: ['270.163','343.434','175.785'], 19: ['220.171','293.753','171.212'],
+  20: ['265.432','343.613','162.106'], 21: ['284.479','343.77','164.029'], 22: ['301.346','343.77','168.425'], 23: ['323.622','343.77','176.353'],
+  24: ['316.324','343.77','182.265'], 25: ['265.944','294.66','200.083'], 26: ['294.18','343.77','219.328'], 27: ['290.256','343.77','235.38'],
+  28: ['292.233','343.77','267.229'], 29: ['280.317','343.77','282.637'], 30: ['294.759','343.77','311.585'], 31: ['282.564','343.77','290.35'],
+  32: ['238.951','343.77','234.763'], 33: ['143.12','343.77','124.923'], 34: ['56.829','343.761','43.699'], 35: ['6.799','319.215','4.942'],
+  36: ['0.0','0.0','0.191'], 37: ['0.0','0.0','0.025'], 38: ['0.0','0.0','0.003'] };
+const D24 = '2026-12-24', TS24 = ['06:00', '06:30', '08:00', '08:30', '09:30', '12:30'];
+function dia24(dia, muda) {
+  const refHora = { [dia]: {} }, cons = [];
+  U9.forEach((u, i) => { refHora[dia][u] = { ge: new Array(48).fill(0).map((_, k) => (P24[k] ? P24[k][i] : 0)) }; });
+  for (let k = 0; k < 48; k++) { const [g, d, gr] = C24[k] || ['0', '0', '0']; cons.push({ ts: dia + ' ' + hh(k) + ':00', gref: g, disp: d, ger: gr }); }
+  if (muda) muda(cons, refHora[dia]);
+  return { cons, refHora, ref: r2(U9.reduce((a, u) => a + refHora[dia][u].ge.reduce((s, x) => s + x, 0), 0) * 0.5) };
+}
+function julga2412(lib) {
+  const e = [];
+  const roda = (C, dia) => { const { grefDia, absorvidos, excesso } = lib.grefConjuntoPorDia(C.cons, C.refHora, { desde: '2026-03-01', usinas: U9, refDia: { [dia]: C.ref } });
+    return { abs: absorvidos, para: Object.keys(excesso).length > 0 || lib.diasQueNaoFecham([{ dia, ref_mwh: C.ref }], grefDia).length > 0 }; };
+  const C = dia24(D24), real = roda(C, D24);
+  if (Math.abs(C.ref - 2914.78) > 0.05) e.push('24/12: a soma das usinas do caso e ' + C.ref + ', esperava 2914,78');
+  if (real.para || real.abs.map((a) => a.ts.slice(11, 16)).join() !== TS24.join()) e.push('24/12 real: esperado passar com os seis patamares, deu '
+    + (real.para ? 'para' : 'passa') + ' com ' + real.abs.map((a) => a.ts.slice(11, 16)).join());
+  const certo = roda(dia24(D24, republicaCerto), D24);
+  if (certo.para || certo.abs.length) e.push('24/12 republicado certo: esperado passar sem troca, deu ' + (certo.para ? 'para' : 'passa') + ' com ' + certo.abs.length);
+  TS24.forEach((h) => { if (!roda(dia24(D24, (cons) => { cons.find((r) => r.ts.slice(11, 16) === h).gref = '40'; }), D24).para) e.push('24/12 com ' + h + ' republicado de outro jeito passou'); });
+  if (!roda(dia24('2026-12-23'), '2026-12-23').para) e.push('o arquivo de 24/12 em dia nao declarado (23/12) passou');
+  const LISTA = real.abs.map((a) => ({ ts: a.ts, gref_publicado: a.gref, soma_usinas: a.soma }));
+  if (lib.aplicaLista(dia24(D24).cons, LISTA) !== 6) e.push('aplicaLista em 24/12 nao trocou os seis');
+  if (lib.aplicaLista(dia24(D24, republicaCerto).cons, LISTA) !== 0) e.push('aplicaLista: a lista de 24/12 trocou o dia republicado certo');
+  if (lib.tetoDoDia(D24) !== lib.MAX_POR_DIA + 6) e.push('tetoDoDia de 24/12 errado');
+  return e;
+}
+const R24 = julga2412(compila(src));
+R24.forEach((x) => f.push('24/12 errou: ' + x));
+console.log('   24/12 pela soma (dia real): ' + (R24.length ? R24.length + ' erro(s)' : 'passa com os seis; republicado certo nao troca; outro numero e outro dia param'));
+
 /* A CORRECAO DO CORTE (PROMOVER ref-parcela-corte, 11/10/2026): o detalhe por usina vira a mesma referencia que o gerador
    monta, a troca entra SO no patamar absorvido (gref = soma, disp nao publicada, marca), o corte do patamar passa a ser o
    da soma, e rodar a guarda de novo sobre o conjunto corrigido nao acha mais nada. */
@@ -403,6 +458,9 @@ const PLANTIOS = [
   ['ref-dia-2611: o declarado conta no teto', 'if (c.troca != null && !c.decl) nDia[c.dd]', 'if (c.troca != null) nDia[c.dd]'],
   ['ref-dia-2611: o declarado esconde o teto do dia inteiro', 'if (c.troca != null && !c.decl) nDia[c.dd]', 'if (c.troca != null && !PELA_SOMA_DECLARADO[c.dd]) nDia[c.dd]'],
   ['ref-dia-2611: sem a declaracao', 'if (decl) troca = soma;', ''],
+  ['ref-dia-2412: um patamar de 24/12 fora da declaracao', "'09:30': 220.171, ", ''],
+  ['ref-dia-2412: um gref de 24/12 trocado', "'12:30': 265.944", "'12:30': 256.944"],
+  ['ref-dia-2412: declarado no dia errado', "'2026-12-24': { patamares", "'2026-12-23': { patamares"],
 ];
 for (const [nome, de, para] of PLANTIOS) {
   const n = src.split(de).length - 1;
@@ -410,7 +468,7 @@ for (const [nome, de, para] of PLANTIOS) {
   const mut = src.replace(de, para);
   if (mut === src) { f.push('plantio "' + nome + '": o texto nao mudou'); continue; }
   const lm = compila(mut);
-  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm), julga2611(lm), julga2630(lm));
+  const erros = julga(lm).filter((x) => !x.ok).map((x) => x.nome).concat(julgaCorrecao(lm), julgaLista(lm), julgaRetencao(lm), julga2611(lm), julga2630(lm), julga2412(lm));
   console.log('   plantio "' + nome + '": ' + erros.length + ' caso(s) fora do esperado' + (erros.length ? ' (' + erros.join('; ') + ')' : ''));
   if (!erros.length) f.push('plantio "' + nome + '" passou em todos os casos — o ensaio nao o pega');
 }

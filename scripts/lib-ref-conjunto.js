@@ -71,6 +71,10 @@ const PELA_SOMA_DECLARADO = {
     decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto 1468 x soma das usinas 2832 MWh; disp do conjunto 137,5-186,3 MW' },
   '2026-11-30': { patamares: { '05:00': 1.277, '05:30': 20.113, '06:00': 76.01, '06:30': 130.878, '07:00': 159.123, '07:30': 163.954, '08:00': 169.924 },
     decisao: 'humano, 02/12/2026 (ref-2630)', evidencia: 'conjunto x soma das usinas ate 08:00; de 08:30 em diante o conjunto fecha com as usinas' },
+  // 24/12/2026 (ref-dia-2412): a referencia E a disponibilidade do conjunto sairam sem uma usina de 49 MW (08:00, 08:30, 09:30, 12:30: disp 294 MW
+  // em vez de 343) ou sem duas (06:00 e 06:30: 245 MW, M3 e M8), com a geracao das nove. Mesma trava do gref publicado.
+  '2026-12-24': { patamares: { '06:00': 43.192, '06:30': 119.064, '08:00': 251.008, '08:30': 245.089, '09:30': 220.171, '12:30': 265.944 },
+    decisao: 'humano, 26/12/2026 (ref-dia-2412)', evidencia: 'conjunto 2797,81 x soma das usinas 2914,78 MWh; disp 245 ou 294 MW nos seis patamares, 343 nos vizinhos' },
 };
 /** o patamar (dia, 'AAAA-MM-DD HH:MM', gref publicado) e um dos declarados, com o MESMO gref */
 const pelaSomaDeclarado = (dd, ts, g) => { const D = PELA_SOMA_DECLARADO[dd]; const p = D && D.patamares[String(ts).slice(11, 16)];
