@@ -179,6 +179,7 @@ function monta(V, X) {
       } else {
         const mu = MU.find((x) => x.ufv === e && x.mes === mes);
         if (mu && mu.razoes_mwh) o.motivos_mwh = mu.razoes_mwh;
+        if (mu && mu.sem_motivo_mwh > 0) o.sem_motivo_mwh = mu.sem_motivo_mwh;   // o corte do M7 ate jun/26, sem registro proprio no operador
       }
       por[e] = o;
     }

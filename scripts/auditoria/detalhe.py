@@ -37,8 +37,8 @@ mes = {}; MO = {(x['mes'], x['ufv']): x['razoes_mwh'] for x in e['motivo_ufv']};
 for u in US:
     mes[u] = []
     for m in sorted({a for a, b in MO if b == u}):
-        q = [x['cortado_mwh'] or 0 for d, x in dc[u].items() if d[:7] == m]; cheio = q and m + '-01' in dc[u]; r = MO[m, u]
-        mes[u].append([m, round(sum(q) if cheio else CM.get((m, u)) or 0), *[round(r.get(k) or 0) for k in ('ENE', 'CNF', 'REL')]])
+        r = MO[m, u]   # o corte PUBLICADO do mês: é ele que os motivos repartem (a soma dos dias difere um pouco, por reconciliar dia a dia)
+        mes[u].append([m, round(CM.get((m, u)) or 0), *[round(r.get(k) or 0) for k in ('ENE', 'CNF', 'REL')]])
 D2 = sorted({d for u in US for d in dc[u]})
 dia = {u: [[round((dc[u].get(d, {}).get('razoes_mwh') or {}).get(k) or 0, 1) for k in ('ENE', 'CNF', 'REL')] for d in D2] for u in US}
 salva('auditoria_operacao.json', dict(perdas=dict(dias=[x['dia'] for x in P], u=per), corte=dict(mes=mes, dias=D2, dia=dia)))
