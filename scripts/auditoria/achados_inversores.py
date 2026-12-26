@@ -1,6 +1,7 @@
 """achados_inversores.py <pasta das fontes> <pasta de trabalho> <pasta de saída>
 Eventos do barramento, inversores sem leitura, limitados sozinhos ou que não seguem a limitação, e strings com perda real."""
 import json, sys, glob, os, collections as C, statistics as S, datetime as D, numpy as np
+from sem_leitura import classifica
 R0, TR, PS = sys.argv[1:4]; AD, SA = os.path.join(PS, 'auditoria_dados.json'), os.path.join(PS, 'auditoria_inversores.json'); J = lambda n: json.load(open(os.path.join(R0, n), encoding='utf-8'))
 base = json.load(open(AD, encoding='utf-8')); d0 = D.date.fromisoformat(base['dias'][0]); nd = base['dias'][1]; dias = [(d0 + D.timedelta(days=i)).isoformat() for i in range(nd)]
 z = np.load(os.path.join(TR, 'pt.npz')); P, A, B, nom, lim, K = (z[k] for k in ('P', 'A', 'B', 'nom', 'lim', 'K')); N = P.shape[1]; T = np.fmax(A, B); R = P / nom[:, None]
@@ -67,9 +68,8 @@ for x in strs:
     if x['r'] == 'perda': i = x['k'].replace('/', '-') + '-string'; W.append(dict(id=i, tipo='string', g='inv', u=x['k'][:2], k=x['k'], est='aberto', desde=x['d'] + 'T00:00', ate=None, dias=(D.date.fromisoformat(ultd) - D.date.fromisoformat(x['d'])).days + 1, s=x['s'], v=[x['an'], x['dp'], x['esp']])); SE[i] = serie(lambda d: f1(100 * rel[x['k']][d]) if d in rel[x['k']] else None)
 vis = {}
 for x in L: vis[x['chave']] = max(vis.get(x['chave'], ''), x['d'])
-for k, v in sorted(vis.items()):   # sem leitura há três dias ou mais
-    f = (D.date.fromisoformat(ultd) - D.date.fromisoformat(v)).days
-    if f >= 3: i = k.replace('/', '-') + '-mudo'; W.append(dict(id=i, tipo='mudo', g='inv', u=k[:2], k=k, est='aberto', desde=(D.date.fromisoformat(v) + D.timedelta(days=1)).isoformat() + 'T00:00', ate=None, dias=f, ult=v, v=[])); SE[i] = serie(lambda d: f1(100 * rel[k][d]) if d in rel[k] else None)
+for k, v, f, tp, nv in classifica(vis, ultd, J('sg_ident.json').get('sem_posicao') or []):   # sem leitura há três dias ou mais: parado, ou trocado e ainda sem posição
+    i = k.replace('/', '-') + '-' + tp; W.append(dict(id=i, tipo=tp, g='inv', u=k[:2], k=k, est='aberto', desde=(D.date.fromisoformat(v) + D.timedelta(days=1)).isoformat() + 'T00:00', ate=None, dias=f, ult=v, v=[], nv=nv)); SE[i] = serie(lambda d: f1(100 * rel[k][d]) if d in rel[k] else None)
 an, de = [e for e in ev if not e['dep']], [e for e in ev if e['dep']]
 o = dict(fim=max(x['d'] for x in L), ev=ev, resumo=dict(antes=[len(an), len({e['k'] for e in an}), round(sum(e['mwh'] for e in an), 1)], depois=[len(de), len({e['k'] for e in de}), round(sum(e['mwh'] for e in de), 1)], t_ini=[min(e['t0'] for e in de), max(e['t0'] for e in de)], acima95=int(q.sum()), ets95=int(q.any(1).sum()), seguido=seg * 5), quente=quente, der=dict(fx=[[x, *fx[x]] for x in sorted(fx)], dias=dd), strs=strs, somadas=sum(x['classe'] == 'somada' for x in al['serie']), fracas=sum(x['classe'] == 'fraca' for x in al['serie']), sozinho=sozinho, naoseg=naoseg, iso=dict(mes=sorted(isom.items()), dez=iso_dez, inv={k: sorted(v) for k, v in sorted(iso.items())}), dias=[t0.date().isoformat(), nh], tmx=tmx, h90=h90, rel={k: [f1(100 * rel[k][d]) if d in rel[k] else None for d in ((t0.date() + D.timedelta(days=i)).isoformat() for i in range(nh))] for k in sorted({x['k'] for x in strs} | {x['k'] for x in sozinho + naoseg})}, achados=W, serie=SE)
 json.dump(o, open(SA, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

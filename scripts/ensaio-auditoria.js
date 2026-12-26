@@ -35,8 +35,14 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), 'ens-aud-')), roda = (j) => { ['
 let r = roda(mundo()); const L = r.status === 0 ? JSON.parse(fs.readFileSync(path.join(T, 'auditoria_avisos.json'), 'utf8')).avisos : [];
 ok(L.length === 3 && L.map((x) => x.k).join() === 'suj,mudo,corteref', 'avisos: o encerrado fica fora: ' + L.map((x) => x.k)); ok(L[2] && L[2].m && L[2].m[1] === '2026-12', 'o período do corte vai no aviso');
 const j = mundo(); F(j).achados[0].tipo = 'novo'; r = roda(j); ok(r.status !== 0 && /novo/.test(r.stderr), 'tipo sem tela declarada para a rodada'); fs.rmSync(T, { recursive: true, force: true });
+/* posição sem leitura: parada, ou inversor trocado que ainda não ganhou posição */
+const SL = (vis, sem) => { const x = spawnSync(process.env.PYTHON || 'python3', ['-X', 'utf8', path.join(__dirname, 'auditoria', 'sem_leitura.py')], { encoding: 'utf8', input: JSON.stringify({ vis, fim: '2027-02-09', sem_posicao: sem }) }); return x.status === 0 ? JSON.parse(x.stdout).map((q) => q[0] + ' ' + q[2] + ' ' + q[3] + ' ' + q[4].join('+')).join(' | ') : x.stderr; };
+const novo = (o) => Object.assign({ sn: 'N1', ufv: 'M1', ultimo_dia: '2027-02-09' }, o), VI = { 'M1/a': '2027-02-03', 'M1/b': '2027-02-09', 'M2/a': '2027-02-07' };
+[['inversor parado, sem novo na usina', VI, [], 'M1/a 6 mudo '], ['inversor novo sem posição na mesma usina: é troca', VI, [novo()], 'M1/a 6 troca N1'], ['o novo é de outra usina', VI, [novo({ ufv: 'M2' })], 'M1/a 6 mudo '],
+  ['o novo também parou de ler', VI, [novo({ ultimo_dia: '2027-02-05' })], 'M1/a 6 mudo '], ['duas posições caladas e um novo só: continua parado, com o novo citado', Object.assign({}, VI, { 'M1/c': '2027-02-04' }), [novo()], 'M1/a 6 mudo N1 | M1/c 5 mudo N1'],
+  ['dois dias sem leitura ainda não é achado', { 'M2/a': '2027-02-07' }, [], '']].forEach(([nome, vis, sem, quer]) => ok(SL(vis, sem) === quer, nome + ': ' + (SL(vis, sem) || 'nada')));
 /* nenhum dado por usina no repositório público */
 const cod = fs.readdirSync(path.join(__dirname, 'auditoria')).filter((x) => x.endsWith('.py')).map((x) => fs.readFileSync(path.join(__dirname, 'auditoria', x), 'utf8')).join('\n');
 ok(!/M[1-9]\/TS\d+\/INV\d+/.test(cod), 'nenhum equipamento citado no código'); void US;
-const CASOS = 22; if (n !== CASOS) { console.log('  FALHA o ensaio rodou ' + n + ' casos, eram ' + CASOS); falhas++; }
+const CASOS = 28; if (n !== CASOS) { console.log('  FALHA o ensaio rodou ' + n + ' casos, eram ' + CASOS); falhas++; }
 console.log(falhas ? falhas + ' FALHA(S)' : 'tudo certo · ' + n + ' casos'); process.exit(falhas ? 1 : 0);

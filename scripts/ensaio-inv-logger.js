@@ -251,7 +251,11 @@ function casosPlanilha(D) {
       && V.atribui.N.metodo === D.METODO_PLANILHA && !V.recusados.length && D.posicaoPelaVaga(H, id(), dup(H)).ambiguos.length === 1; }
   { const H = base(); R.okRetirado = nada(P(H, id(), troca({ retirado: 'A' }))); }                 // a planilha poe N na INV18 com A, que ocupa a INV16
   { const H = base(); H.N.ufv = 'M1'; R.okUsinaP = nada(P(H, id(), troca())); }
-  { const H = base(); H.N.pasta = 'TS2'; R.okPastaP = nada(P(H, id(), troca())); }
+  { const H = base(); H.N.pasta = 'TS2'; R.okPastaP = nada(P(H, id(), troca())); }                   // pasta sem ninguem do eletrocentro: recusa
+  { const H = base(), I = id(); H.N.pasta = 'TS2'; H.K = { ufv: 'M9', pasta: 'TS2', dias: serie(dd('2026-10-10', 9), 200000) }; I.K = { pos: 'M9/TS1/INV20' };
+    const V = P(H, I, troca()); R.okPastaOutra = !!V.atribui.N && V.atribui.N.pos === 'M9/TS1/INV18' && V.atribui.N.d === '2026-10-16' && !V.recusados.length;
+    I.K = { pos: 'M9/TS2/INV20' }; R.okPastaAlheia = nada(P(H, I, troca()));                          // a pasta e de outro eletrocentro
+    I.K = { pos: 'M9/TS10/INV20' }; R.okPastaTs10 = nada(P(H, I, troca())); }                         // TS10 nao e o TS1
   { const H = base(); H.C.dias = serie(dd('2026-10-10', 9), 600000); R.okDonoLeP = nada(P(H, id(), troca())); }
   { const H = base(); R.okAntes = nada(P(H, id(), troca({ d: '2026-10-17' }))); }                 // lido em 16/10, a planilha diz troca em 17/10
   { const H = base(); R.okDuasPos = nada(P(H, id(), [...troca(), ...troca({ pos: 'M9/TS1/INV16', retirado: 'A' })])); }
@@ -454,7 +458,7 @@ async function lib() {
   for (const k of CV) ok(V[k], k);
   console.log('7c · a troca pelo registro de substituicoes do SIGO (lib-sungrow-disp)');
   const PL = casosPlanilha(require('./lib-sungrow-disp.js'));
-  const CP = ['okPlanilha', 'okRetirado', 'okUsinaP', 'okPastaP', 'okDonoLeP', 'okAntes', 'okDuasPos', 'okDoisNaPos', 'okOcupada', 'okJaTem', 'okReinst', 'okReinstSemSaida', 'okReinstSaidaDepois', 'okReinstOutraSaida', 'okPreso', 'okNoLugar', 'okLeitura', 'okOrigem', 'okEditado', 'okCortado', 'okSemMeta'];
+  const CP = ['okPlanilha', 'okRetirado', 'okUsinaP', 'okPastaP', 'okPastaOutra', 'okPastaAlheia', 'okPastaTs10', 'okDonoLeP', 'okAntes', 'okDuasPos', 'okDoisNaPos', 'okOcupada', 'okJaTem', 'okReinst', 'okReinstSemSaida', 'okReinstSaidaDepois', 'okReinstOutraSaida', 'okPreso', 'okNoLugar', 'okLeitura', 'okOrigem', 'okEditado', 'okCortado', 'okSemMeta'];
   for (const k of CP) ok(PL[k], k);
   console.log('7b · a copia do supervisorio e o nome que o gen-perdas grava');
   ok((await casosCopia(L)).okCopia, 'okCopia: existe, semeia, aborta com o antigo do logger, aborta com a copia contaminada, nada a semear');
@@ -522,6 +526,10 @@ async function lib() {
   planta(LIBD, LIBDP, 'planilha sem conferir quem ocupa a posicao', [['if (!dono || !I[dono] || I[dono].pos !== t.pos || !inv[dono])', 'if (!dono || !I[dono] || !inv[dono])']], plCasos('okRetirado'));
   planta(LIBD, LIBDP, 'planilha sem conferir a usina', [['if (o.ufv !== u) {', 'if (false) {']], plCasos('okUsinaP'));
   planta(LIBD, LIBDP, 'planilha com o retirado ainda lendo', [['if (!own || !(fim < own)) {', 'if (!own) {']], plCasos('okDonoLeP'));
+  planta(LIBD, LIBDP, 'registro exige a mesma pasta (a regra de antes)', [['if (inv[dono].pasta !== o.pasta && !Object.keys(I).some(', 'if (inv[dono].pasta !== o.pasta || !Object.keys(I).some(']], plCasos('okPastaOutra'));
+  planta(LIBD, LIBDP, 'registro sem conferir a pasta', [['if (inv[dono].pasta !== o.pasta && !Object.keys(I).some(', 'if (false && !Object.keys(I).some(']], plCasos('okPastaP'));
+  planta(LIBD, LIBDP, 'registro aceita pasta de outro eletrocentro', [['I[s].pos.startsWith(et) && ', '']], plCasos('okPastaAlheia'));
+  planta(LIBD, LIBDP, 'eletrocentro sem a barra (TS1 e TS10)', [["t.pos.lastIndexOf('/') + 1);", "t.pos.lastIndexOf('/'));"]], plCasos('okPastaTs10'));
   planta(LIBD, LIBDP, 'planilha antes da data da troca', [['if (own < t.d) {', 'if (false) {']], plCasos('okAntes'));
   planta(LIBD, LIBDP, 'planilha sem conferir a posicao ocupada', [['const outro = Object.keys(I).find(', 'const outro = [].find(']], plCasos('okOcupada'));
   planta(LIBD, LIBDP, 'planilha com dois instalados na mesma posicao', [['if (sns.length > 1) { for (const sn of sns) recusados', 'if (false) { for (const sn of sns) recusados']], plCasos('okDoisNaPos'));

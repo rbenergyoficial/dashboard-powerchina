@@ -397,9 +397,12 @@ function trocasDoSigo(doc) {
   return out;
 }
 /* posicaoPelaPlanilha(inv, ident, trocas, dup): o INSTALADO sem posicao assume a posicao da troca quando tudo confere com o logger:
-   o retirado e quem ocupa a posicao (ident), os dois na mesma usina e na mesma pasta do logger, o retirado sem leitura a partir do
+   o retirado e quem ocupa a posicao (ident), os dois na mesma usina, o retirado sem leitura a partir do
    primeiro dia proprio do instalado (o primeiro que nao e duplicado do retirado, a regra do janelasTroca), esse dia nao antes da data
    da troca, e nenhum outro numero de serie da posicao lendo a partir dele. Duas atribuicoes para a mesma posicao: nada vale.
+   A PASTA DO LOGGER (auditoria-correcoes, 25/12/2026): a troca pode passar o inversor para outra pasta (o retirado lido na do TS5, o
+   instalado na do TS6). O registro traz as duas series, entao a pasta diferente vale se e uma por onde o logger ja le outro inversor
+   identificado do MESMO eletrocentro; pasta sem ninguem desse eletrocentro segue recusada (registro com o eletrocentro trocado).
    O REINSTALADO (sungrow-reinstalado, 08/12/2026): o inversor reparado volta ao campo em outra posicao (A2431612239: instalado na M4 em
    07/2025, retirado em 10/2025, instalado na M8 em 12/2026). Vale a ULTIMA instalacao, se o registro traz a retirada dele da posicao
    anterior entre as duas; sem ela, o mesmo instalado em duas posicoes e erro de registro e nada vale. E o que ja tem posicao no mapa, foi
@@ -428,7 +431,9 @@ function posicaoPelaPlanilha(inv, ident, trocas, dup) {
     const u = t.pos.split('/')[0], o = inv[sn], dono = t.retirado;
     if (o.ufv !== u) { recusados.push({ sn, motivo: 'o logger o le em ' + o.ufv + ', o registro o poe em ' + t.pos }); continue; }
     if (!dono || !I[dono] || I[dono].pos !== t.pos || !inv[dono]) { recusados.push({ sn, motivo: 'o retirado ' + dono + ' nao e quem ocupa ' + t.pos }); continue; }
-    if (inv[dono].pasta !== o.pasta) { recusados.push({ sn, motivo: 'o retirado e o instalado em pastas diferentes do logger' }); continue; }
+    const et = t.pos.slice(0, t.pos.lastIndexOf('/') + 1);
+    if (inv[dono].pasta !== o.pasta && !Object.keys(I).some((s) => s !== dono && I[s].pos.startsWith(et) && inv[s] && inv[s].ufv === u && inv[s].pasta === o.pasta)) {
+      recusados.push({ sn, motivo: 'lido na pasta ' + o.pasta + ' do logger, onde nao ha outro inversor de ' + et.slice(0, -1) }); continue; }
     const own = dias(sn).find((d) => !eDup(sn, dono, d));
     const fim = dias(dono).pop();
     if (!own || !(fim < own)) { recusados.push({ sn, motivo: 'o retirado ' + dono + ' leu ate ' + fim + ', no primeiro dia do instalado ou depois' }); continue; }

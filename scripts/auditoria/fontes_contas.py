@@ -16,7 +16,7 @@ def dia5(d):
     h = [round(sum(sum(m[p][i] for p in cir) - m[6196][i] - m[6197][i] for i in range(12 * k, 12 * k + 12)) / 12000, 2) for k in range(24)]
     return h, [d, round(sum(h), 1), round(-sum(min(0, v) for p in cir for v in m[p]) / 12000, 1), round(-sum(r[p][i] for p in cir for i in range(48)) / 48000, 1)]   # perda por hora; [dia, perda, consumo das usinas, reativo absorvido de 0 a 4 h]
 ANT = Z('auditoria_anterior') if os.path.exists(R0 + '/auditoria_anterior.json') else Z('auditoria_base')['balanco']; o['perfil'] = dict(ANT['perfil']); PT = {p[0]: p for p in ANT['partes']}   # os dias já lidos vêm da rodada anterior; só o dia novo é aberto
-HM = Z('auditoria_base')['balanco'].get('hora', {}); DW = {x['dia']: x for x in W}   # hora da mudança, quando foi levantada
+HM = Z('auditoria_base')['balanco'].get('hora', {}); CZ = Z('auditoria_base')['balanco'].get('causa', {}); DW = {x['dia']: x for x in W}   # hora da mudança, quando foi levantada
 for f in sorted(glob.glob(R0 + '/hist__way2_*.json')):
     d = f[-15:-5]
     if d in PT or d not in DW: continue
@@ -35,7 +35,7 @@ for i0, i1 in ep:
     ini, fim = RD[a0], RD[i1]; ex = [res[d] for d in RD if ini <= d and (ab or d <= fim)]; mad = lambda d: S.mean(o['perfil'][d][:5]); an, de = [d for d in sorted(PT) if d < ini][-30:], [d for d in sorted(PT) if ini < d and (ab or d <= fim)]   # o dia da mudança é meio antes e meio depois: fica fora da comparação
    
     M3 = lambda k: [round(S.median(PT[d][k] for d in an), 1), min(PT[d][k] for d in de), max(PT[d][k] for d in de)]
-    A.append(dict(id='bal' if ini == '2026-12-08' else 'bal-' + ini, tipo='balanco', g='ft', t='med', u='Complexo', us=US, est='aberto' if ab else 'encerrado', grav=1 if ab else 3, area=['dados', 'desempenho', 'executivo'], desde=ini + 'T' + HM.get(ini, '00:00'), ate=None if ab else fim + 'T00:00', dias=len(ex), v=[round(S.median(ex), 1), round(sum(ex))] + ([round(S.median(map(mad, an)), 2), round(S.median(map(mad, de)), 2), round(ruido, 1), *M3(2), *M3(3)] if an and de else [None, None, round(ruido, 1)] + [None] * 6)))
+    A.append(dict(id='bal' if ini == '2026-12-08' else 'bal-' + ini, tipo='balanco', g='ft', t='med', u='Complexo', us=US, est='encerrado' if not ab else 'acompanhar' if ini in CZ else 'aberto', grav=1 if ab else 3, area=['dados', 'desempenho', 'executivo'], **({'causa': CZ[ini]} if ini in CZ else {}), desde=ini + 'T' + HM.get(ini, '00:00'), ate=None if ab else fim + 'T00:00', dias=len(ex), v=[round(S.median(ex), 1), round(sum(ex))] + ([round(S.median(map(mad, an)), 2), round(S.median(map(mad, de)), 2), round(ruido, 1), *M3(2), *M3(3)] if an and de else [None, None, round(ruido, 1)] + [None] * 6)))
     m = {p[0]: p for p in P}; SE[A[-1]['id']] = [[round(m[d][2], 1) if d in m else None for d in dias], [round(a + b * m[d][1], 1) if d in m else None for d in dias]]
 # 3 · SAGER: meias horas que o ONS marcou como dado insatisfatório, e a geração dele contra o medidor da usina
 G = Z('sager_disp_30min')['serie']; ds = sorted({p['t'][:10] for p in G}); X = {u: {k: C.Counter() for k in ('t', 's', 'g', 'z')} for u in US}; HH = {u: [0] * 24 for u in US}

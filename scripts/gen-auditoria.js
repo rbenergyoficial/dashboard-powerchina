@@ -18,7 +18,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), zlib = req
 const SAIDAS = ['auditoria_dados.json', 'auditoria_sensores.json', 'auditoria_operacao.json', 'auditoria_inversores.json', 'auditoria_fontes.json', 'auditoria_avisos.json'];
 const US = Array.from({ length: 9 }, (_, i) => 'M' + (i + 1));
 const FIXAS = ['estacao_dia.json', 'irr_ufv.json', 'relatorio_desempenho.json', 'executivo.json', 'perdas_diario.json', 'sg_ts_dia.json', 'sg_str_alarme.json', 'ref_hora.json', 'way2_daily.json',
-  'sager_disp_30min.json', 'corte_gemeo.json', 'fontes_saude.json', 'auditoria_base.json'].concat(US.map((u) => 'sg_inv_dia_' + u + '.json'));
+  'sager_disp_30min.json', 'corte_gemeo.json', 'fontes_saude.json', 'sg_ident.json', 'auditoria_base.json'].concat(US.map((u) => 'sg_inv_dia_' + u + '.json'));
 const local = (d, n) => path.join(d, n.replace(/\//g, '__'));
 const abre = (b) => (b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 

@@ -3,7 +3,7 @@ O texto do aviso mora na página, por tipo, nos três idiomas."""
 import json, sys
 SA = sys.argv[1]; J = lambda n: json.load(open(f'{SA}/auditoria_{n}.json', encoding='utf-8'))
 EST, IRR = '#relatorio/estacao/sensores', '#relatorio/estacao/irradiancia-comparada'
-ONDE = dict(suj=(['est'], [EST]), tm=(['est'], [EST]), irr=(['est'], [IRR]), barra=(['sg'], []), string=(['sg'], []), mudo=(['sg'], []), sozinho=(['sg'], []), naosegue=(['sg'], []), balanco=(['vivo'], []),
+ONDE = dict(suj=(['est'], [EST]), tm=(['est'], [EST]), irr=(['est'], [IRR]), barra=(['sg'], []), string=(['sg'], []), mudo=(['sg'], []), troca=(['sg'], []), sozinho=(['sg'], []), naosegue=(['sg'], []), balanco=(['vivo'], []),
             insat=(['sager'], ['#relatorio/sager']), dispinv=([], ['#relatorio/ons']), corteref=(['ctf'], ['#restricoes']), perdas=([], ['#relatorio/perdas']), motivo=(['ctf'], ['#relatorio/ons']), oleo=(['inicio'], []))
 L = []
 for n in ('dados', 'inversores', 'fontes'):
