@@ -225,4 +225,63 @@ async function etapaMesCorrente(upload, BASE, opc) {
   }
 }
 
-module.exports = { repararMeses, gravarMesCorrente, etapaMesCorrente, linhasComoFluxo, pedeCsv, leBlob, mesUTC, mesAnterior };
+/* ── O MÊS FECHADO QUE O OPERADOR REPUBLICOU, DECLARADO PELO NOME (PROMOVER ons-nov-republicado, 26/12/2026) ────────────────────
+ * O arquivo de novembro foi gravado em 02/12 com o conjunto incompleto de 27/11 a 30/11 08:00 (`gref` e `disp` de poucas usinas). O
+ * operador republicou o mês certo em 25/12, e mês fechado ninguém regrava: o reparo acima só age quando FALTA dia. Quem lê o arquivo
+ * cru (gráficos do RDO, comparação do SAGER, KPIs do cabeçalho) seguia com 13.344,97 MWh de corte no mês, contra 16.490,59.
+ * 🔴 POR QUE PELO NOME, E NÃO "CSV MAIS NOVO REGRAVA". O operador também revisou a referência do conjunto de mar a ago/26 (o corte
+ *    cairia de 18 a 33 %), e a decisão do humano é NÃO levar essa revisão aos meses fechados. Regra geral traria os meses todos.
+ * A troca só grava se TUDO confere; qualquer diferença ESTOURA e o arquivo fica como está:
+ *   - o gravado tem o corte `antes` (já com o `depois`: nada a fazer, sem baixar os ~21 MB);
+ *   - o CSV tem as mesmas meias horas, na mesma ordem, e fora dos `dias` cada linha é idêntica à gravada, campo a campo;
+ *   - o corte do CSV é o `depois` declarado. Republicado de novo com outro número, a declaração deixa de valer e o humano olha.
+ * `dias` e números conferidos no CSV de 25/12 22:08Z e no de 26/12 15:08Z (idênticos). Corte = Σ max(0, gref − ger) × 0,5 h onde há limite.
+ */
+const REPUBLICADO_DECLARADO = {
+  '2026_11': { dias: ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'], antes: 13344.97, depois: 16490.59,
+    decisao: 'humano, 26/12/2026 (ons-nov-republicado)' },
+};
+const FOLGA_CORTE = 0.05;   // MWh no mês: só o arredondamento da declaração
+const numero = (v) => { const x = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(x) ? 0 : x; };
+const corteDoMes = (linhas) => linhas.reduce((s, r) => s + (numero(r.lim) > 0 ? Math.max(0, numero(r.gref) - numero(r.ger)) * 0.5 : 0), 0);
+const perto = (a, b) => Math.abs(a - b) <= FOLGA_CORTE;
+
+/** Regrava os meses de REPUBLICADO_DECLARADO. `opc.pede`, `opc.le`, `opc.declarado` e `opc.agora` existem para o ensaio. Defeito ESTOURA. */
+async function refazRepublicados(upload, BASE, opc = {}) {
+  const pede = opc.pede || pedeCsv, le = opc.le || leBlob, out = [];
+  for (const [ym, D] of Object.entries(opc.declarado || REPUBLICADO_DECLARADO)) {
+    const alvo = 'ons_restricao_' + ym + '.json', url = ONS + '_' + ym + '.csv';
+    const atual = await le(BASE + alvo);
+    if (!atual || !Array.isArray(atual.consolidado) || !atual.consolidado.length) throw new Error(ym + ': sem o arquivo gravado para comparar');
+    const a = atual.consolidado, antes = corteDoMes(a);
+    if (perto(antes, D.depois)) { console.log('  ' + ym + ': ja refeito (' + antes.toFixed(2) + ' MWh)'); out.push({ acao: 'ja-refeito', ym }); continue; }
+    if (!perto(antes, D.antes)) throw new Error(ym + ': o gravado tem ' + antes.toFixed(2) + ' MWh, nem ' + D.antes + ' nem ' + D.depois + ' — mantido');
+    const g = await pede('GET', url);
+    if (g.status !== 200) throw new Error(ym + ': GET do CSV respondeu HTTP ' + g.status);
+    const b = linhasComoFluxo(g.texto);
+    if (b.length !== a.length || b.some((r, i) => r.ts !== a[i].ts)) throw new Error(ym + ': o CSV nao tem as mesmas meias horas do gravado (' + b.length + ' x ' + a.length + ') — mantido');
+    const campos = Object.keys(NOMES).filter((k) => k !== 'id'), igual = (x, y) => campos.every((k) => String(x[k] == null ? '' : x[k]) === String(y[k] == null ? '' : y[k]));
+    const mudou = b.filter((r, i) => !igual(r, a[i])), fora = mudou.filter((r) => !D.dias.includes(r.ts.slice(0, 10)));
+    if (fora.length) throw new Error(ym + ': ' + fora.length + ' meia(s) hora(s) diferente(s) fora dos dias declarados (' + fora[0].ts + ') — mantido');
+    const depois = corteDoMes(b);
+    if (!perto(depois, D.depois)) throw new Error(ym + ': o CSV da ' + depois.toFixed(2) + ' MWh, e o declarado e ' + D.depois + ' — mantido');
+    const agora = (opc.agora || new Date()).toISOString();
+    await upload(alvo, JSON.stringify(Object.assign({}, atual, { atualizado: agora, refeito_em: agora,
+      refeito_nota: 'Republicado pelo operador: ' + mudou.length + ' meias horas de ' + D.dias[0] + ' a ' + D.dias[D.dias.length - 1] + '.', consolidado: b })));
+    console.log('  ' + ym + ': REFEITO — ' + mudou.length + ' meias horas, corte ' + antes.toFixed(2) + ' -> ' + depois.toFixed(2) + ' MWh');
+    out.push({ acao: 'refez', ym, mudou: mudou.length });
+  }
+  return out;
+}
+
+/** A etapa do consolidador: como a do mês corrente, erro NÃO para a consolidação, mas pinta o job de vermelho. */
+async function etapaRepublicados(upload, BASE, opc) {
+  try { return await refazRepublicados(upload, BASE, opc); } catch (e) {
+    console.error('::error::mes republicado do ONS nao refeito: ' + e.message);
+    process.exitCode = 1;
+    return null;
+  }
+}
+
+module.exports = { repararMeses, gravarMesCorrente, etapaMesCorrente, linhasComoFluxo, pedeCsv, leBlob, mesUTC, mesAnterior,
+  refazRepublicados, etapaRepublicados, corteDoMes, REPUBLICADO_DECLARADO };

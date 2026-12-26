@@ -303,6 +303,10 @@ async function gerarKpis(rows) {
   console.log('Mês corrente:');
   if (PULA) console.log('  PULADO: o ensaio do mes corrente reprovou nesta rodada (o mes corrente fica como esta gravado)');
   else await require('./repara-ons-mes.js').etapaMesCorrente(upload, BASE);
+  // O MÊS FECHADO REPUBLICADO (PROMOVER ons-nov-republicado): só o declarado pelo nome, com a trava dos números. Também depende do ensaio.
+  console.log('Mês fechado republicado pelo operador:');
+  if (PULA) console.log('  PULADO: o ensaio reprovou nesta rodada');
+  else await require('./repara-ons-mes.js').etapaRepublicados(upload, BASE);
   console.log('');
 
   // Restrição: 1 linha por ts (nível complexo)

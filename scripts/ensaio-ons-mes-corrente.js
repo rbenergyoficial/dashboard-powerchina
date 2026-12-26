@@ -14,7 +14,9 @@
  *   6. virada: 31/10 22:00 BRT (01/11 UTC) grava novembro (se houver) e REFAZ outubro;
  *   7. transporte: UTF-8 partido entre dois pedaços chega inteiro; Last-Modified lido do cabeçalho; corpo menor que o
  *      Content-Length estoura; o leitor do blob separa 404 (null) de 500 e de JSON ilegível (estouram);
- *   8. a etapa do consolidador pinta o job (exitCode 1) e o gen-ons-consolidado a chama antes de consolidar.
+ *   8. a etapa do consolidador pinta o job (exitCode 1) e o gen-ons-consolidado a chama antes de consolidar;
+ *   9. o mês fechado republicado (ons-nov-republicado): grava só o declarado, uma vez; dia fora da declaração, outro número, meia
+ *      hora a menos, gravado desconhecido e CSV indisponível estouram SEM gravar.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -174,6 +176,43 @@ const falha = async (opc, re) => {
       assert.ok(/id: consolidado\n\s+if: \$\{\{ !cancelled\(\) \}\}\n/.test(wf), 'o consolidado sem `if: !cancelled()`: o ensaio vermelho o pularia');
       assert.ok(fn.includes("process.env.PULA_MES_CORRENTE === '1'") && /if \(PULA\)[^\n]*\n\s*else await require\('\.\/repara-ons-mes\.js'\)\.etapaMesCorrente\(upload, BASE\)/.test(fn), 'o consolidador nao pula a etapa com PULA');
       assert.ok(!/if \(PULA\)[^\n]*\n\s*else try/.test(fn), 'o PULA nao pode pular o reparo dos meses fechados');
+    });
+    await caso('mês fechado republicado: só o declarado, uma vez, com a trava', async () => {
+      const N = (ts, ger, lim, gref, disp) => L('CJU_CEMTD', '2026-08-' + ts, ger, lim, disp || '300.0', gref, 'ENE', 'SIS', 'x');
+      const VELHO = [N('01 10:00:00', '100.0', '100.0', '200.0'), N('02 10:00:00', '100.0', '100.0', '40.0', '137.5'), N('02 10:30:00', '100.0', '', '90.0')];
+      const NOVO = [VELHO[0], N('02 10:00:00', '100.0', '100.0', '220.0'), VELHO[2]];
+      const gravado = (ls) => ({ periodo: '2026-08', atualizado: '2026-09-02T00:00:00Z', fonte: 'f', id_ons: 'CJU_CEMTD', complexo: 'c', consolidado: M.linhasComoFluxo(csv(ls)) });
+      const D = { '2026_08': { dias: ['2026-08-02'], antes: 50, depois: 110 } };   /* (200-100)/2 = 50; + (220-100)/2 = 60 */
+      const refaz = async (blob, linhas, o = {}) => { const g = [], u = []; let msg = '', r = null;
+        try { r = await M.refazRepublicados(async (nome, json) => g.push({ nome, j: JSON.parse(json) }), 'base/', { declarado: o.declarado || D, agora: new Date('2026-12-26T18:17:00Z'),
+          le: async () => blob, pede: async (m, url) => { u.push(m + ' ' + url.split('/').pop()); return o.resp || { status: 200, texto: csv(linhas) }; } }); } catch (e) { msg = e.message; }
+        return { g, u, msg, r }; };
+      const x = await refaz(gravado(VELHO), NOVO);
+      assert.deepStrictEqual([x.msg, x.r, x.u], ['', [{ acao: 'refez', ym: '2026_08', mudou: 1 }], ['GET RESTRICAO_COFF_FOTOVOLTAICA_2026_08.csv']]);
+      assert.strictEqual(x.g[0].nome, 'ons_restricao_2026_08.json');
+      assert.deepStrictEqual(x.g[0].j.consolidado, M.linhasComoFluxo(csv(NOVO)));
+      assert.deepStrictEqual([x.g[0].j.periodo, x.g[0].j.fonte, x.g[0].j.id_ons, x.g[0].j.complexo, x.g[0].j.refeito_em], ['2026-08', 'f', 'CJU_CEMTD', 'c', '2026-12-26T18:17:00.000Z']);
+      const y = await refaz(x.g[0].j, NOVO);
+      assert.deepStrictEqual([y.r[0].acao, y.g.length, y.u.length], ['ja-refeito', 0, 0], 'a segunda rodada nao baixa nem grava');
+      const recusa = async (nome, blob, linhas, re, o) => { const z = await refaz(blob, linhas, o); assert.ok(re.test(z.msg) && !z.g.length, nome + ': veio "' + z.msg + '", gravou ' + z.g.length); };
+      /* o dia 1 muda SEM mudar o corte (a disp): so a comparacao linha a linha pega */
+      await recusa('dia fora', gravado(VELHO), [N('01 10:00:00', '100.0', '100.0', '200.0', '299.0'), NOVO[1], NOVO[2]], /fora dos dias declarados/);
+      await recusa('outro numero', gravado(VELHO), [NOVO[0], N('02 10:00:00', '100.0', '100.0', '221.0'), NOVO[2]], /e o declarado e 110/);
+      await recusa('meia hora a menos', gravado(VELHO), NOVO.slice(0, 2), /mesmas meias horas/);
+      await recusa('ordem trocada', gravado(VELHO), [NOVO[1], NOVO[0], NOVO[2]], /mesmas meias horas/);
+      await recusa('gravado desconhecido', gravado([N('01 10:00:00', '100.0', '100.0', '230.0'), VELHO[1], VELHO[2]]), NOVO, /nem 50 nem 110/);
+      await recusa('sem gravado', null, NOVO, /sem o arquivo gravado/);
+      await recusa('CSV fora do ar', gravado(VELHO), NOVO, /HTTP 503/, { resp: { status: 503 } });
+      /* so novembro/2026: os meses de mar a ago/26, que o operador tambem revisou, nao entram sem outra decisao do humano */
+      assert.deepStrictEqual(Object.entries(M.REPUBLICADO_DECLARADO).map(([k, v]) => [k, v.dias, v.antes, v.depois]),
+        [['2026_11', ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'], 13344.97, 16490.59]]);
+      process.exitCode = undefined;
+      assert.strictEqual(await M.etapaRepublicados(async () => {}, 'base/', { declarado: D, le: async () => null }), null);
+      assert.strictEqual(process.exitCode, 1, 'a etapa nao pintou o job');
+      process.exitCode = exitAntes;
+      const fn = fs.readFileSync(path.join(__dirname, 'gen-ons-consolidado.js'), 'utf8').replace(/\r\n/g, '\n');
+      const iR = fn.search(/if \(PULA\)[^\n]*\n\s*else await require\('\.\/repara-ons-mes\.js'\)\.etapaRepublicados\(upload, BASE\)/);
+      assert.ok(iR > 0 && iR < fn.indexOf("prefix: 'ons_restricao_'"), 'o consolidador nao refaz o mes republicado antes de consolidar, ou ignora o PULA');
     });
   } finally { console.log = log; console.warn = warn; console.error = err; process.exitCode = exitAntes; }
   console.log('ensaio-ons-mes-corrente: ' + n + ' casos ok');
