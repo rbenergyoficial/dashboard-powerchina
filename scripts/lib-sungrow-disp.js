@@ -14,6 +14,10 @@
  * 🔴 FALTA DE LEITURA NAO E PARADA: o carimbo sem amostra fica fora (f = disponiveis / amostras PRESENTES no patamar);
  *    o inversor sem nenhuma amostra no patamar sai do numerador e do denominador; o patamar sem nenhum inversor lido e
  *    NULO. Amostra presente = estado e codigo de falha legiveis, no carimbo de 5 min exato (hh:m0:00 ou hh:m5:00).
+ *    EXCECAO (disp-sem-leitura, 26/12/2026, so na regra 'posicao'): o carimbo sem amostra conta como PARADO quando ha prova de
+ *    parada em volta (paradasSemLeitura): (a) mais da metade dos inversores lidos da usina esta parada nesse carimbo, com pelo menos
+ *    metade dos inversores do dia lidos; ou (b) o proprio inversor esta parado na ultima leitura antes e na primeira depois do
+ *    buraco, no mesmo dia. So nas meias horas de sol (LIMIAR_SOL): a noite o inversor para sozinho. Sem prova, segue fora da conta. O dia inteiro sem arquivo segue fora. Medido: 26/06 M4/TS1 e 21/09 M3/TS2.
  * 🔴 Usina no patamar = Σ fi·Pni / Σ Pni (equacao 8 dividida por Capu), Pni = maior potencia nominal lida do inversor
  *    (320 kW se nenhuma). O dia so usa os patamares com irradiancia da estacao da usina (estacao_logger_30min.json,
  *    meia hora T = media dos registros T+10, T+20, T+30): disp_24h = media de todos eles com logger; disp_sol = media dos
@@ -94,6 +98,28 @@ const estacaoPorMeia = (est) => new Map(((est && est.serie) || []).map((x) => [S
 const hm = (k) => String(Math.floor(k / 2)).padStart(2, '0') + ':' + (k % 2 ? '30' : '00');
 const irrDe = (E, d, k, u) => { const x = E.get(d + 'T' + hm(k)); const v = x ? x['e' + u.slice(1)] : null; return v == null ? null : v; };
 
+/* os carimbos SEM amostra que contam como parados num dia. L = [{ u, e }] com e[288] = true disponivel, false parado (com a heranca),
+   null sem amostra. Devolve, na ordem de L, um Set de carimbos por inversor */
+function paradasSemLeitura(L) {
+  const C = {};
+  for (const { u, e } of L) {
+    const c = C[u] || (C[u] = { n: 0, lidos: new Array(SLOTS).fill(0), par: new Array(SLOTS).fill(0) });
+    if (e.some((x) => x !== null)) c.n += 1;
+    for (let i = 0; i < SLOTS; i += 1) if (e[i] !== null) { c.lidos[i] += 1; if (e[i] === false) c.par[i] += 1; }
+  }
+  return L.map(({ u, e }) => {
+    const c = C[u], P = new Set();
+    for (let i = 0; i < SLOTS;) {
+      if (e[i] !== null) { i += 1; continue; }
+      let j = i; while (j < SLOTS && e[j] === null) j += 1;
+      const bordas = i > 0 && j < SLOTS && e[i - 1] === false && e[j] === false;
+      for (let k = i; k < j; k += 1) if (bordas || (2 * c.par[k] > c.lidos[k] && 2 * c.lidos[k] >= c.n)) P.add(k);
+      i = j;
+    }
+    return P;
+  });
+}
+
 /* o calculo. opc.regra 'posicao' (publicada, exige opc.posNoDia(sn, d) -> 'Mn/TSn/INVnn' | null) ou 'leitura';
    opc.janela [d0, d1] (so a conferencia: como o calculo local, le so esses dias, a heranca comeca em d0 como disponivel e
    a nominal e a maior da janela); opc.meias = true devolve tambem os patamares. Devolve as linhas por usina e dia, sem
@@ -116,41 +142,51 @@ function calcula(H, E, opc) {
   const linhas = [], meias = [], inv = {};
   for (const d of dias) {
     const acc = {};                                      // usina -> { num[48], den[48], inv:Set }
+    const L = [];                                        // os inversores-dia: e[i] true disponivel, false parado, null sem amostra
     for (const [sn, o] of Object.entries(H.inv)) {
       const x = o.dias[d]; if (!x) continue;
-      const a = derle(x.c);
       const pos = regra === 'posicao' ? opc.posNoDia(sn, d) : null;
       const u = regra === 'posicao' ? (pos ? pos.split('/')[0] : null) : o.ufv;
+      const e = derle(x.c).map((ch) => {
+        if (ch === '.') return null;
+        if (ch === 'D') ult[sn] = true; else if (ch === 'I') ult[sn] = false;
+        return ult[sn] !== false;                        // 'H' herda; no inicio, disponivel
+      });
+      if (u) L.push({ sn, pos, u, e });                  // fora da posicao: so a heranca interessa
+    }
+    const semLeit = regra === 'posicao' ? paradasSemLeitura(L) : null;
+    for (const [q, { sn, pos, u, e }] of L.entries()) {
       for (let k = 0; k < 48; k += 1) {
-        let ok = 0, n = 0;
+        let ok = 0, n = 0, lidas = 0;
+        const gk = irrDe(E, d, k, u), comSol = gk != null && gk >= LIMIAR_SOL;   // a prova de parada so vale com sol
         for (let i = k * POR_MEIA; i < (k + 1) * POR_MEIA; i += 1) {
-          const ch = a[i]; if (ch === '.') continue;
-          n += 1;
-          if (ch === 'D') { ult[sn] = true; ok += 1; } else if (ch === 'I') ult[sn] = false; else if (ult[sn] !== false) ok += 1;
+          if (e[i] === null) { if (comSol && semLeit && semLeit[q].has(i)) n += 1; continue; }
+          n += 1; lidas += 1;
+          if (e[i]) ok += 1;
         }
         if (opc.porInv && pos && n) {                     // a posicao no dia: so as meias horas de sol com leitura
-          const g = irrDe(E, d, k, u);
-          if (g != null && g >= LIMIAR_SOL) { const p = inv[pos] || (inv[pos] = {}), c = p[d] || (p[d] = { s: 0, n: 0 }); c.s += ok / n; c.n += 1; }
+          if (comSol) { const p = inv[pos] || (inv[pos] = {}), c = p[d] || (p[d] = { s: 0, n: 0 }); c.s += ok / n; c.n += 1; }
         }
-        if (!n || !u) continue;                          // sem leitura no patamar (ou fora da posicao): fora da conta
-        const s = acc[u] || (acc[u] = { num: new Array(48).fill(0), den: new Array(48).fill(0), inv: new Set() });
-        s.num[k] += (ok / n) * pn[sn]; s.den[k] += pn[sn]; s.inv.add(sn);
+        if (!n) continue;                                // sem leitura e sem prova de parada no patamar: fora da conta
+        const s = acc[u] || (acc[u] = { num: new Array(48).fill(0), den: new Array(48).fill(0), lidas: new Array(48).fill(0), par: new Array(48).fill(0), inv: new Set() });
+        s.num[k] += (ok / n) * pn[sn]; s.den[k] += pn[sn]; s.lidas[k] += lidas; s.par[k] += n - lidas; if (lidas) s.inv.add(sn);
       }
     }
     for (const u of USINAS) {
       const s = acc[u];
-      let s24 = 0, n24 = 0, ssol = 0, nsol = 0, semLog = 0;
+      let s24 = 0, n24 = 0, ssol = 0, nsol = 0, semLog = 0, lidasSol = 0, parSol = 0;
       for (let k = 0; k < 48; k += 1) {
         const f = s && s.den[k] > 0 ? s.num[k] / s.den[k] : null;
         const g = irrDe(E, d, k, u);
         if (opc.meias) meias.push({ d, u, k, hm: hm(k), f, g });
         if (g == null) continue;                         // sem irradiancia da estacao: o patamar nao entra no dia
+        if (s && g >= LIMIAR_SOL) { lidasSol += s.lidas[k]; parSol += s.par[k]; }
         if (f == null) { if (g >= LIMIAR_SOL) semLog += 1; continue; }
         s24 += f; n24 += 1;
         if (g >= LIMIAR_SOL) { ssol += f; nsol += 1; }
       }
       linhas.push({ d, u, disp_sol: nsol ? ssol / nsol : null, disp_24h: n24 ? s24 / n24 : null, meias_sol: nsol, meias_24h: n24,
-        meias_sol_sem_logger: semLog, inv_logger: s ? s.inv.size : 0 });
+        meias_sol_sem_logger: semLog, inv_logger: s ? s.inv.size : 0, lidas_sol: lidasSol, paradas_sem_leitura_sol: parSol });
     }
   }
   if (opc.porInv) return opc.meias ? { linhas, meias, inv } : { linhas, inv };
@@ -166,7 +202,7 @@ function produto(linhas, agora) {
   for (const d of [...porD.keys()].sort()) {
     const r = { dia: d, ms: Date.parse(d + 'T00:00:00-03:00') };
     const L = porD.get(d);
-    const cx = { sol: [0, 0, 0], h24: [0, 0, 0] };
+    const cx = { sol: [0, 0, 0], h24: [0, 0, 0], leit: [0, 0, 0] };
     for (const u of USINAS) {
       const l = L[u] || {};
       r[u + '_disp_sol_pct'] = pct(l.disp_sol == null ? null : l.disp_sol);
@@ -174,12 +210,19 @@ function produto(linhas, agora) {
       r[u + '_meias_sol'] = l.meias_sol || 0;
       r[u + '_meias_sol_sem_logger'] = l.meias_sol_sem_logger || 0;
       r[u + '_inv_logger'] = l.inv_logger || 0;
+      // a cobertura: leituras presentes / esperadas (toda posicao da placa, a cada 5 min, nas meias horas de sol medidas)
+      const esp = PLACA[u].inversores * POR_MEIA * ((l.meias_sol || 0) + (l.meias_sol_sem_logger || 0));
+      r[u + '_leitura_sol_pct'] = esp ? pct((l.lidas_sol || 0) / esp) : null;
+      r[u + '_parada_sem_leitura_sol_pct'] = esp ? pct((l.paradas_sem_leitura_sol || 0) / esp) : null;
+      cx.leit[0] += l.lidas_sol || 0; cx.leit[1] += l.paradas_sem_leitura_sol || 0; cx.leit[2] += esp;
       r[u + '_inv_placa'] = PLACA[u].inversores;
       if (l.disp_sol != null) { cx.sol[0] += CAPU[u] * l.disp_sol; cx.sol[1] += CAPU[u]; cx.sol[2] += 1; }
       if (l.disp_24h != null) { cx.h24[0] += CAPU[u] * l.disp_24h; cx.h24[1] += CAPU[u]; cx.h24[2] += 1; }
     }
     r.CX_disp_sol_pct = cx.sol[1] ? pct(cx.sol[0] / cx.sol[1]) : null;
     r.CX_disp_24h_pct = cx.h24[1] ? pct(cx.h24[0] / cx.h24[1]) : null;
+    r.CX_leitura_sol_pct = cx.leit[2] ? pct(cx.leit[0] / cx.leit[2]) : null;
+    r.CX_parada_sem_leitura_sol_pct = cx.leit[2] ? pct(cx.leit[1] / cx.leit[2]) : null;
     r.CX_usinas_sol = cx.sol[2];
     r.CX_usinas_24h = cx.h24[2];
     serie.push(r);
@@ -189,7 +232,9 @@ function produto(linhas, agora) {
       + ' 0x1200, 0x1600. Indisponivel: 0x8000, 0x1300, 0x1500, 0x2500 e 0x5500 com codigo de falha. 0x5500 sem codigo de falha, 0xFFFE e'
       + ' outros valores mantem o ultimo estado valido do inversor. Na meia hora, a fracao de cada inversor e a das leituras presentes que'
       + ' estao disponiveis; a usina e a media dessas fracoes ponderada pela potencia nominal do inversor, so com os inversores que tem'
-      + ' leitura; meia hora sem nenhuma leitura fica sem valor. Conta so o inversor que ocupa cada posicao no dia. O dia usa as meias horas'
+      + ' leitura; meia hora sem nenhuma leitura fica sem valor. A falta de leitura so conta como parada quando mais da metade dos'
+      + ' inversores lidos da usina esta parada no mesmo instante (com pelo menos metade deles lida) ou quando o proprio inversor esta'
+      + ' parado antes e depois da falta, no mesmo dia, e so nas meias horas com sol; nos outros casos fica fora da conta. Conta so o inversor que ocupa cada posicao no dia. O dia usa as meias horas'
       + ' com irradiancia no plano da estacao da usina: disp_24h todas, disp_sol so as com irradiancia de ' + LIMIAR_SOL + ' W/m2 ou mais.'
       + ' Complexo: media das usinas com valor no dia, ponderada pela capacidade instalada (despachos ANEEL de liberacao para operacao comercial).',
     limiar_sol_wm2: LIMIAR_SOL, capacidade_mw: CAPU,
@@ -198,7 +243,9 @@ function produto(linhas, agora) {
       'Mn_disp_sol_pct': '% disponivel nas meias horas com irradiancia de ' + LIMIAR_SOL + ' W/m2 ou mais e leitura dos inversores',
       'Mn_disp_24h_pct': '% disponivel em todas as meias horas com irradiancia medida e leitura dos inversores',
       'Mn_meias_sol': 'meias horas que entram no disp_sol',
-      'Mn_meias_sol_sem_logger': 'meias horas com irradiancia de ' + LIMIAR_SOL + ' W/m2 ou mais e nenhuma leitura de inversor (0 = dia coberto)',
+      'Mn_meias_sol_sem_logger': 'meias horas com irradiancia de ' + LIMIAR_SOL + ' W/m2 ou mais e nenhum inversor na conta',
+      'Mn_leitura_sol_pct': '% das leituras de 5 min esperadas (todos os inversores da usina, meias horas com sol) que existem; CX = as nove usinas',
+      'Mn_parada_sem_leitura_sol_pct': '% das leituras esperadas que faltaram e contaram como parada',
       'Mn_inv_logger': 'inversores com leitura no dia', 'Mn_inv_placa': 'inversores da usina',
       CX_disp_sol_pct: 'Complexo, media das usinas ponderada pela capacidade instalada', CX_disp_24h_pct: 'idem, 24 h',
       CX_usinas_sol: 'usinas no CX_disp_sol_pct (9 = Complexo inteiro)', CX_usinas_24h: 'usinas no CX_disp_24h_pct',
@@ -218,11 +265,11 @@ function produtoInv(inv, agora) {
   }
   return { gerado_em: agora, esquema: 1,
     metodo: 'Por posicao de inversor e dia, a mesma regra da disponibilidade da usina (sg_disp_dia): estado a cada 5 min no registrador de'
-      + ' dados do fabricante, fracao disponivel das leituras presentes em cada meia hora, so as meias horas com irradiancia no plano da'
+      + ' dados do fabricante, fracao disponivel das leituras presentes em cada meia hora (a falta de leitura cercada de parada conta como parada), so as meias horas com irradiancia no plano da'
       + ' estacao da usina de ' + LIMIAR_SOL + ' W/m2 ou mais e com leitura do inversor; o dia e a media dessas meias horas. Conta o'
       + ' inversor que ocupa a posicao no dia (troca de inversor pelo contador de vida).',
     limiar_sol_wm2: LIMIAR_SOL,
-    campos: { dias: 'dias (horario de Brasilia)', inv: 'posicao Mn/TSnn/INVnn -> { d: % disponivel por dia (nulo sem leitura com sol), m: meias horas de sol com leitura }' },
+    campos: { dias: 'dias (horario de Brasilia)', inv: 'posicao Mn/TSnn/INVnn -> { d: % disponivel por dia (nulo sem leitura com sol), m: meias horas de sol na conta }' },
     dias, inv: out };
 }
 
@@ -452,5 +499,5 @@ function posicaoPelaPlanilha(inv, ident, trocas, dup) {
   return { atribui, recusados };
 }
 
-module.exports = { posicaoPelaPlanilha, trocasDoSigo, METODO_PLANILHA, posicaoPelaVaga, METODO_VAGA, DESEMPATE_PASTA, notaGrupo, produtoInv, janelasTroca, dupContador, substitutosTroca, ESQUEMA, COLUNAS, DISPONIVEL, INDISPONIVEL, FALHA, PN_PADRAO, LIMIAR_SOL, CAPU, USINAS, classe, rle, derle,
+module.exports = { paradasSemLeitura, posicaoPelaPlanilha, trocasDoSigo, METODO_PLANILHA, posicaoPelaVaga, METODO_VAGA, DESEMPATE_PASTA, notaGrupo, produtoInv, janelasTroca, dupContador, substitutosTroca, ESQUEMA, COLUNAS, DISPONIVEL, INDISPONIVEL, FALHA, PN_PADRAO, LIMIAR_SOL, CAPU, USINAS, classe, rle, derle,
   diaDisp, histVazio, junta, estacaoPorMeia, calcula, produto, pct };

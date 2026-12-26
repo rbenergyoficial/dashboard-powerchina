@@ -248,12 +248,39 @@ function casosLib(Dx) {
   const pi = Dx.produtoInv ? Dx.produtoInv(I, 'agora') : { dias: [], inv: {} }, a1 = pi.inv['M1/TS1/INV01'] || {};
   R.okInv = confI && Object.keys(I).sort().join() === Object.keys(ESPI).sort().join() && JSON.stringify(ri.linhas) === JSON.stringify(rp.linhas)
     && JSON.stringify(pi.dias) === JSON.stringify([D1, D2]) && JSON.stringify(a1.d) === JSON.stringify([pct(ESPI['M1/TS1/INV01'][D1][0]), 100]) && JSON.stringify(a1.m) === JSON.stringify([3, 1]);
+  /* A FALTA DE LEITURA (disp-sem-leitura, 26/12/2026): quatro inversores do M9 (320 kW), sol nos patamares 20 a 27 e noite no 40; V5 ocupa
+     posicao sem arquivo no dia. A mao, patamar a patamar:
+     20: V1 sem leitura e 2 dos 3 lidos parados -> V1 parado: 1/4 · 21: V1 sem leitura, 1 de 3 parado -> fora: 2/3
+     22: V2 sem leitura, parado antes (I) e depois (H, herdado) -> parado: 3/4 · 23: V3 sem leitura, disponivel antes e parado so depois -> fora: 2/3
+     24: so o V2 lido, parado (1 de 4, menos da metade) -> os outros fora: 0 · 25: V3 parado, lido: 3/4 · 26: 2 dos 4 lidos, empate -> fora: 1/2
+     27: V2 sem leitura, parado so antes -> fora: 1 · 40 (sem sol): V2 parado nas duas bordas -> fora: 1 */
+  const faixa = (...L) => { const a = new Array(288).fill('D'); for (const [i, j, c] of L) for (let k = i; k <= j; k += 1) a[k] = c; return Dx.rle(a); };
+  const V = { V1: faixa([120, 131, '.'], [144, 149, '.'], [156, 161, '.']),
+    V2: faixa([120, 131, 'I'], [132, 137, '.'], [138, 138, 'H'], [139, 149, 'I'], [156, 161, 'I'], [162, 167, '.'], [239, 239, 'I'], [240, 245, '.'], [246, 246, 'I']),
+    V3: faixa([120, 125, 'I'], [138, 149, '.'], [150, 155, 'I']), V4: faixa([144, 149, '.'], [156, 161, '.']) };
+  const HV = Dx.histVazio(); for (const [sn, c] of Object.entries(V)) HV.inv[sn] = { ufv: 'M9', dias: { [D1]: { c, pn: 320 } } };
+  HV.inv.V5 = { ufv: 'M9', dias: {} };
+  const EV = Dx.estacaoPorMeia({ serie: Array.from({ length: 48 }, (_, k) => ({ t: D1 + 'T' + hm(k) + ':00-03:00', e9: k >= 20 && k <= 27 ? 600 : 0 })) });
+  const pV = (sn) => 'M9/TS1/INV0' + sn[1];
+  const rv = Dx.calcula(HV, EV, { regra: 'posicao', posNoDia: pV, porInv: true, meias: true }), rvl = Dx.calcula(HV, EV, { regra: 'leitura', meias: true });
+  const espV = { 20: 1 / 4, 21: 2 / 3, 22: 3 / 4, 23: 2 / 3, 24: 0, 25: 3 / 4, 26: 1 / 2, 27: 1, 40: 1 };
+  R.okSemLeitura = Object.entries(espV).every(([k, f]) => perto(meia(rv, D1, 'M9', Number(k)), f)) && lin(rv, D1, 'M9').inv_logger === 4
+    && perto(meia(rvl, D1, 'M9', 20), 1 / 3) && perto(meia(rvl, D1, 'M9', 22), 1)
+    && !!rv.inv[pV('V1')] && rv.inv[pV('V1')][D1].n === 5 && perto(rv.inv[pV('V1')][D1].s, 4) && rv.inv[pV('V2')][D1].n === 7;
+  // a cobertura: 192 leituras de sol dos quatro menos 60 ausentes = 132 lidas, 12 contadas como parada, sobre os 8 patamares da placa inteira
+  const { PLACA } = require('./lib-placa.js'), pv = Dx.produto(rv.linhas, 'x').serie[0], espN = PLACA.M9.inversores * 6 * 8;
+  R.okCobertura = pv.M9_leitura_sol_pct === pct(132 / espN) && pv.M9_parada_sem_leitura_sol_pct === pct(12 / espN) && pv.CX_leitura_sol_pct === pv.M9_leitura_sol_pct
+    && pv.CX_parada_sem_leitura_sol_pct === pv.M9_parada_sem_leitura_sol_pct && pv.M1_leitura_sol_pct === null
+    // o cenario de D1: 15 leituras do X1, 18 do X2 e 18 do X3 nos patamares 20 a 22 (o X1 perde 3), nenhuma no 25; o M7 com 12
+    && r1.M1_leitura_sol_pct === pct((15 + 18 + 18) / (165 * 6 * 4)) && r1.CX_leitura_sol_pct === pct((51 + 12) / (165 * 24 + 44 * 12)) && r1.M1_parada_sem_leitura_sol_pct === 0;
+  R.txt.semleitura = Object.keys(espV).map((k) => k + ':' + meia(rv, D1, 'M9', Number(k))).join(' ');
+  R.txt.cobertura = JSON.stringify([pv.M9_leitura_sol_pct, pv.M9_parada_sem_leitura_sol_pct, r1.M1_leitura_sol_pct, r1.CX_leitura_sol_pct]);
   R.txt.inv = JSON.stringify(Object.fromEntries(Object.entries(pi.inv).map(([p, x]) => [p, x.d])));
   return R;
 }
 console.log('1 · lib-sungrow-disp');
 const ATUAL = casosLib(require('./lib-sungrow-disp.js'));
-const CHAVES = ['okTabela2', 'okNome', 'okSemColuna', 'okGrade', 'okJunta', 'okD1', 'okD2', 'okM7', 'okLeitura', 'okJanela', 'okProduto', 'okTrocaJan', 'okTrocaContador', 'okInv'];
+const CHAVES = ['okTabela2', 'okNome', 'okSemColuna', 'okGrade', 'okJunta', 'okD1', 'okD2', 'okM7', 'okLeitura', 'okJanela', 'okProduto', 'okTrocaJan', 'okTrocaContador', 'okInv', 'okSemLeitura', 'okCobertura'];
 for (const k of CHAVES) ok(ATUAL[k], k + (ATUAL.txt[k.slice(2).toLowerCase()] ? ' ' + ATUAL.txt[k.slice(2).toLowerCase()] : ''));
 
 /* ---------- 2 · plantios na lib ---------- */
@@ -274,9 +301,9 @@ plantaLib('estado pela posicao 28, sem o nome', [['st: exige(cab, COLUNAS.st, on
 plantaLib('0x5500 sem codigo contado como indisponivel', [["if (st === FALHA && cod !== 0) return 'I';", "if (st === FALHA) return 'I';"]], 'okTabela2');
 plantaLib('0x5500 sem codigo contado como indisponivel (no calculo)', [["if (st === FALHA && cod !== 0) return 'I';", "if (st === FALHA) return 'I';"]], 'okD1');
 plantaLib('valor sem classe vira disponivel', [["  return 'H';\n}", "  return 'D';\n}"]], 'okD1');
-plantaLib('falta de leitura no patamar contada como zero', [['if (!n || !u) continue;', 'if (!u) continue;'], ['s.num[k] += (ok / n) * pn[sn];', 's.num[k] += (n ? ok / n : 0) * pn[sn];']], 'okD1');
+plantaLib('falta de leitura no patamar contada como zero', [['if (!n) continue; ', ' '], ['s.num[k] += (ok / n) * pn[sn];', 's.num[k] += (n ? ok / n : 0) * pn[sn];']], 'okD1');
 plantaLib('amostra ausente contada como indisponivel (divide por 6)', [['s.num[k] += (ok / n) * pn[sn];', 's.num[k] += (ok / POR_MEIA) * pn[sn];']], 'okD1');
-plantaLib('heranca comeca indisponivel', [["else if (ult[sn] !== false) ok += 1;", "else if (ult[sn] === true) ok += 1;"]], 'okD1');
+plantaLib('heranca comeca indisponivel', [['return ult[sn] !== false;', 'return ult[sn] === true;']], 'okD1');
 plantaLib('heranca reiniciada a meia-noite', [['for (const d of dias) {\n    const acc = {};', 'for (const d of dias) {\n    for (const q of Object.keys(ult)) delete ult[q];\n    const acc = {};']], 'okD2');
 plantaLib('patamar sem irradiancia entra no dia', [['if (g == null) continue;', 'if (g == null && f == null) continue;']], 'okD1');
 plantaLib('limiar estrito (50 W/m² fora)', [['if (g >= LIMIAR_SOL) { ssol', 'if (g > LIMIAR_SOL) { ssol']], 'okD1');
@@ -291,9 +318,9 @@ plantaLib('carimbo fora da grade conta como amostra', [["if (m[4] !== '00' || Nu
 plantaLib('janela que nao reinicia a heranca', [['.filter(naJanela).sort();', '.sort();']], 'okJanela');
 plantaLib('duplicado ignorado (troca no primeiro dia do sucessor)', [['const e = x.ds.find((d) => !eDup(x.s, dono.s, d));', 'const e = x.ds[0];']], 'okTrocaJan');
 plantaLib('troca so depois do ultimo dia do antigo', [['const e = x.ds.find((d) => !eDup(x.s, dono.s, d));', 'const e = x.ds.find((d) => d >= dono.ds[dono.ds.length - 1]);']], 'okTrocaJan');
-plantaLib('por inversor: patamar sem sol entra', [['if (g != null && g >= LIMIAR_SOL) { const p = inv[pos]', 'if (g != null) { const p = inv[pos]']], 'okInv');
+plantaLib('por inversor: patamar sem sol entra', [['if (comSol) { const p = inv[pos]', 'if (gk != null) { const p = inv[pos]']], 'okInv');
 plantaLib('por inversor: amostra ausente contada como indisponivel', [['c.s += ok / n; c.n += 1;', 'c.s += ok / POR_MEIA; c.n += 1;']], 'okInv');
-plantaLib('por inversor: inversor sem posicao entra pela pasta', [['if (opc.porInv && pos && n) {', 'if (opc.porInv && n) { const pos = opc.posNoDia(sn, d) || o.ufv + "/TS1/INV" + sn.slice(-2), u = pos.split("/")[0];']], 'okInv');
+plantaLib('por inversor: inversor sem posicao entra pela pasta', [["const pos = regra === 'posicao' ? opc.posNoDia(sn, d) : null;", "const pos = regra === 'posicao' ? opc.posNoDia(sn, d) || o.ufv + '/TS1/INV' + sn.slice(-2) : null;"]], 'okInv');
 plantaLib('contador do dono ignorado (so o duplicado exato, a regra de antes)', [['return lo != null && hi != null && b.vida >= lo - TOL_DUP && b.vida <= hi + TOL_DUP;', 'return false;']], 'okTrocaContador');
 plantaLib('contador sem o teto da leitura seguinte', [['b.vida <= hi + TOL_DUP;', 'true;']], 'okTrocaContador');
 plantaLib('piso com a leitura do dono no proprio dia', [['if (x < d) lo = v; else if (x > d)', 'if (x <= d) lo = v; else if (x > d)']], 'okTrocaContador');
@@ -305,6 +332,19 @@ plantaLib('dono do dia = a primeira outra serie', [['ss.find((o) => o !== s && d
 plantaLib('empate de amostras vira o sucessor', [['if (amostras(s, d) > nd)', 'if (amostras(s, d) >= nd)']], 'okTrocaContador');
 plantaLib('o dono nao sai no dia substituido', [['if (nd >= 0) (S[dono] || (S[dono] = {}))[d] = false;', '']], 'okTrocaContador');
 plantaLib('duplicado puro passa a valer', [["if (!e) { J[x.s] = { ini: null, fim: null }; continue; }", "if (!e) { J[x.s] = { ini: x.ds[0], fim: null }; continue; }"]], 'okTrocaJan');
+
+plantaLib('falta de leitura nunca conta como parada (a regra de antes)', [['if (comSol && semLeit && semLeit[q].has(i)) n += 1;', '']], 'okSemLeitura');
+plantaLib('sem a prova dos vizinhos', [['(2 * c.par[k] > c.lidos[k] && 2 * c.lidos[k] >= c.n)', 'false']], 'okSemLeitura');
+plantaLib('sem a prova das bordas', [['if (bordas || (', 'if ((']], 'okSemLeitura');
+plantaLib('empate dos vizinhos conta como parada', [['2 * c.par[k] > c.lidos[k]', '2 * c.par[k] >= c.lidos[k]']], 'okSemLeitura');
+plantaLib('sem o minimo de vizinhos lidos', [[' && 2 * c.lidos[k] >= c.n)', ')']], 'okSemLeitura');
+plantaLib('basta parado antes da falta', [['e[i - 1] === false && e[j] === false', 'e[i - 1] === false']], 'okSemLeitura');
+plantaLib('basta parado depois da falta', [['e[i - 1] === false && e[j] === false', 'e[j] === false']], 'okSemLeitura');
+plantaLib('a prova vale tambem a noite', [['if (comSol && semLeit', 'if (semLeit']], 'okSemLeitura');
+plantaLib('a regra da leitura tambem preenche', [["regra === 'posicao' ? paradasSemLeitura(L) : null", 'paradasSemLeitura(L)']], 'okSemLeitura');
+plantaLib('cobertura sobre os inversores lidos, e nao a placa', [['const esp = PLACA[u].inversores *', 'const esp = (l.inv_logger || 0) *']], 'okCobertura');
+plantaLib('cobertura conta a parada suposta como leitura', [['s.lidas[k] += lidas;', 's.lidas[k] += n;']], 'okCobertura');
+plantaLib('cobertura sem as meias horas sem leitura nenhuma', [['* ((l.meias_sol || 0) + (l.meias_sol_sem_logger || 0))', '* (l.meias_sol || 0)']], 'okCobertura');
 
 /* ---------- 3 · o gerador de ponta a ponta ---------- */
 console.log('\n3 · gen-sungrow de ponta a ponta (sem rede)');
