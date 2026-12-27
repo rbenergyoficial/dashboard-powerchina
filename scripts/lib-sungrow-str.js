@@ -53,10 +53,24 @@ function colunas(cab, onde) {
     iso: exige(cab, 'Impedância paralela em relação à terra', 0, onde), nom: exige(cab, 'Potência ativa nominal', 0, onde) };
 }
 
+/* 🔴 AS GRANDEZAS DE 5 MIN (sungrow-grandezas-5min, 27/12/2026). Pedido do humano: "quando eu clicar no inversor mostrar os dados do
+   inversor, todos os dados das grandezas, tensao, corrente, potencia CC, lado VCA, resistencia de isolamento". [chave, coluna, divisor do
+   registro para o inteiro publicado]. Coluna ausente NAO derruba a rodada (e detalhe de tela, nao produto): a grandeza sai nula.
+   Int16: a releitura completa guarda 7 dias de 1.155 inversores na memoria. A energia do dia vai em kWh (0,1 kWh passaria de 32.767). */
+const GR = [['vab', 'Tensão da linha AB', 1], ['vbc', 'Tensão da linha BC', 1], ['vca', 'Tensão de linha CA', 1], ['ia', 'Corrente da fase A', 1], ['ib', 'Corrente da fase B', 1],
+  ['ic', 'Corrente da fase C', 1], ['hz', '新协议电网频率', 0.01], ['q', 'Potência reativa total', 100], ['vb', 'Tensão do barramento', 1], ['vn', 'Tensão de pólo negativo / terra', 1],
+  ['ed', 'Geração de energia ao longo do dia', 10], ['fp', 'Fator de potência total', 1], ...Array.from({ length: 12 }, (_, i) => ['v' + (i + 1), 'Tensão MPPT' + (i + 1), 1]),
+  ...Array.from({ length: 12 }, (_, i) => ['i' + (i + 1), 'Corrente MPPT' + (i + 1), 1])];
+const NULO16 = -32768;
+const deInt16 = (a) => Array.from(a, (x) => (x === NULO16 ? null : x));
+/* a serie de codigos so com as mudancas: [[indice, codigo], ...]; sem leitura = null */
+const mudancas = (a) => a.reduce((o, x, i) => { if (!o.length || o[o.length - 1][1] !== x) o.push([i, x]); return o; }, []);
 /* linhas = as do CSV (lib-sungrow.le), de um ou mais dias. Devolve um item por dia com amostra gerando:
    { d, pk: { h, s: [24 A|null] }, md_pk, r: [24 %|null], nr: [24], g5: { h0, s: [24][...] }, cv: { h0, p, pdc, t, lim, iso, nom } } */
 function diaStrings(cab, linhas, onde) {
   const c = colunas(cab, onde);
+  const cg = GR.map(([k, nome, div]) => [k, col(cab, nome, 0), div]).filter((x) => x[1] >= 0);
+  const cSt = col(cab, 'Status do dispositivo', 0), cFa = col(cab, 'Código de falha', 0), cVd = col(cab, 'Geração total', 0), cHt = col(cab, 'Tempo de execução total conectado a rede', 0);
   const porDia = new Map();
   for (const v of linhas) { const d = v[0].slice(0, 10); (porDia.get(d) || porDia.set(d, []).get(d)).push(v); }
   const out = [];
@@ -85,9 +99,14 @@ function diaStrings(cab, linhas, onde) {
     const g5 = Array.from({ length: N_ENT }, () => new Array(nG).fill(null));
     const cv = { h0: hhmm(m0), p: new Array(nG).fill(null), pdc: new Array(nG).fill(null), t: new Array(nG).fill(null), lim: new Array(nG).fill(null),
       iso: new Array(nG).fill(null), nom: null };
+    const gr = {}; for (const [k] of cg) gr[k] = new Int16Array(nG).fill(NULO16);
+    const st = new Array(nG).fill(null), fa = new Array(nG).fill(null);
     for (const v of L) {
       const m = min5(v[0]); if (m < m0 || m > m1) continue;
       const j = (m - m0) / 5;
+      for (const [k, i, div] of cg) { const x = num(v[i]), y = x == null ? null : Math.round(x / div); if (y != null && y > NULO16 && y <= 32767) gr[k][j] = y; }
+      // o codigo do estado e o que o registro traz, sem julgar (0xFFFE = leitura invalida, quem le decide)
+      if (cSt >= 0) st[j] = num(v[cSt]); if (cFa >= 0) fa[j] = num(v[cFa]);
       const a = cor(v);
       const { md, r } = STR.razoes(Object.fromEntries(a.map((x, k) => [k + 1, x])));
       const livre = num(v[c.lim]) === 0;            // com potencia limitada o rastreador sai do ponto de maxima potencia: a razao espalha
@@ -100,6 +119,9 @@ function diaStrings(cab, linhas, onde) {
     }
     // a nominal do dia: a maior lida (0,1 kW no registro), em kW; e constante do equipamento
     { const ns = L.map((v) => num(v[c.nom])).filter((x) => x != null && x > 0); cv.nom = ns.length ? r1(Math.max(...ns) / 10) : null; }
+    if (cSt >= 0) { cv.st = mudancas(st); cv.fa = mudancas(fa); }
+    { const ult = (i) => { if (i < 0) return null; for (let n = L.length - 1; n >= 0; n -= 1) { const x = num(L[n][i]); if (x != null) return x; } return null; };
+      const vd = ult(cVd); cv.gr = { g: gr, vida: vd == null ? null : Math.round(vd / 10), hrede: ult(cHt) }; }
     out.push({ d, pk: { h: L[ip][0].slice(11, 16), s: sPk }, md_pk: r2(mdPk),
       r: R.map((x) => (x.length ? r1(100 * STR.mediana(x)) : null)), nr: R.map((x) => x.length),
       g5: { h0: hhmm(m0), s: g5 }, cv });
@@ -125,7 +147,8 @@ function entradasPublicadas(g5s, R) {
    - sg_str_dia_<k>.json  (publico, DIAS_STR dias, acumulado como o sg_mppt_<k>): por inversor-dia o PICO (instante de maior potencia
      CA, a corrente de cada uma das 24 entradas em A), a mediana das irmas no pico, e a razao MEDIANA do dia de cada entrada (%);
    - sg_str_<k>.json      (publico, DIAS_5MIN dias): a corrente de cada entrada REAL (ou com corrente no dia) a cada 5 min, 0,1 A;
-   - sg_curva_<k>.json    (publico, DIAS_5MIN dias): a curva de 5 min de cada inversor (CA, CC, temperatura, limitacao);
+   - sg_curva_<k>.json    (publico, DIAS_5MIN dias): a curva de 5 min de cada inversor (CA, CC, temperatura, limitacao, codigo do estado);
+   - hist/sg_gr_<k>_<dia>.json (interno, um por dia, sem janela): as demais grandezas de 5 min de cada inversor (sungrow-grandezas-5min);
    - sg_str_entradas.json (interno): quais entradas sao strings de verdade (lib-strings, a regra medida no SCADA em 30/09/2026,
      agora sobre o pico de 5 min do logger), acumulado;
    - sg_str_alarme.json   (publico): as strings sem corrente e as fracas (lib-strings.alarme), o par do MPPT com a leitura somada
@@ -258,13 +281,16 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
     if (!novo.length && antS && antC && !tiradosG) { somaLim(k, vC); continue; }
     const tS = new Map(vS.map((l) => [l.d + '|' + l.inv, l]));
     const tC = new Map(vC.map((l) => [l.d + '|' + l.inv, l]));
+    const grDia = {};   // dia -> linhas novas das grandezas (sungrow-grandezas-5min)
     const lidas = (l) => (l && l.p ? l.p.filter((x) => x != null).length : -1);
     for (const l of novo) {
       const aC = tC.get(l.d + '|' + l.inv); if (aC && aC.sn === l.sn && lidas(aC) > lidas(l.cv)) continue;   // a de mais amostras, tambem entre rodadas
       const R = reaisDe(u, tsx, l.inv) || new Set();
       const { s, vz } = entradasPublicadas(l.g5.s, R);
       tS.set(l.d + '|' + l.inv, { d: l.d, inv: l.inv, sn: l.sn, h0: l.g5.h0, reais: [...R].sort((a, b) => a - b), vz, s });
-      tC.set(l.d + '|' + l.inv, { d: l.d, inv: l.inv, sn: l.sn, h0: l.cv.h0, p: l.cv.p, pdc: l.cv.pdc, t: l.cv.t, lim: l.cv.lim, iso: l.cv.iso, nom: l.cv.nom });
+      tC.set(l.d + '|' + l.inv, { d: l.d, inv: l.inv, sn: l.sn, h0: l.cv.h0, p: l.cv.p, pdc: l.cv.pdc, t: l.cv.t, st: l.cv.st, fa: l.cv.fa, lim: l.cv.lim, iso: l.cv.iso, nom: l.cv.nom });
+      if (l.cv.gr) poe(grDia, l.d, { inv: l.inv, sn: l.sn, h0: l.cv.h0, vida: l.cv.gr.vida, hrede: l.cv.gr.hrede,
+        ...Object.fromEntries(Object.entries(l.cv.gr.g).map(([g, a]) => [g, deInt16(a)])) });
     }
     const dias = [...new Set([...tS.keys(), ...tC.keys()].map((c) => c.slice(0, 10)))].sort().slice(-DIAS_5MIN);
     const fica = (m) => [...m.keys()].filter((c) => dias.includes(c.slice(0, 10))).sort().map((c) => m.get(c));
@@ -274,7 +300,16 @@ async function produtos({ strRodada, g5Rodada, ident, mEtcs, vale, leAnterior, e
     pesos['sg_curva_' + k + '.json'] = await escreve('sg_curva_' + k + '.json', { gerado_em: agora, usina: u, ts: tsx, esquema: 1, janela_dias: DIAS_5MIN,
       unidade: 'a cada 5 min a partir de h0: p potencia CA e pdc potencia CC, 0,1 kW (inteiro); t temperatura interna, 0,1 °C; lim 1 = potencia'
         + ' limitada; iso isolamento do arranjo, kOhm (nulo sem leitura); nom potencia nominal do dia, kW (iso e nom desde 20/10/2026: as linhas'
-        + ' anteriores nao os tem); sn numero de serie', serie: fica(tC) });
+        + ' anteriores nao os tem); st e fa codigo do estado e de falha do inversor, so as mudancas [indice, codigo] (desde 27/12/2026);'
+        + ' sn numero de serie', serie: fica(tC) });
+    /* as grandezas, UM ARQUIVO POR DIA (o clique baixa ~140 KB, nao 1 MB) e sem janela: o dia fica. O dia ja gravado e fundido por
+       inversor; a linha que chegou aqui ja passou pela regra do de mais amostras (a curva acima) */
+    for (const d of Object.keys(grDia).sort()) { const nomeG = 'hist/sg_gr_' + k + '_' + d + '.json', antG = await leAnterior(nomeG);
+      const tG = new Map(((antG && antG.serie) || []).filter((l) => vale({ ...l, d }, u, tsx)).map((l) => [l.inv, l])); for (const l of grDia[d]) tG.set(l.inv, l);
+      pesos[nomeG] = await escreve(nomeG, { gerado_em: agora, usina: u, ts: tsx, d, esquema: 1,
+        unidade: 'a cada 5 min a partir de h0, inteiros: vab vbc vca tensao de linha, 0,1 V; ia ib ic corrente de fase, 0,1 A; hz frequencia, 0,01 Hz; q potencia'
+          + ' reativa, 0,1 kvar; vb barramento CC e vn polo negativo a terra, 0,1 V; ed energia do dia, kWh; fp fator de potencia, 0,001; v1..v12 tensao'
+          + ' (a das duas strings dele, 0,1 V) e i1..i12 corrente (0,1 A) de cada MPPT; vida kWh e hrede h, contadores no fim do dia; sn numero de serie', serie: [...tG.keys()].sort().map((i) => tG.get(i)) }); }
     somaLim(k, fica(tC));
     nG += 1;
   }

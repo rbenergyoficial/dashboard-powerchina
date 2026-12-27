@@ -81,6 +81,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node scripts/ensaio-sungrow-str.js
+          node scripts/ensaio-sungrow-grandezas.js
           node scripts/ensaio-sg-lim-dia.js
           node scripts/ensaio-sungrow-dia.js
       # A curva de 30 min por inversor e a razao de cada string (pvstr_hora_<usina>, pvstr_str_<usina>_<ts>)
