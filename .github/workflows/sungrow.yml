@@ -13,6 +13,10 @@ on:
         description: 'reler todos os zips do logger (1 = sim; qualquer valor nao vazio rele tudo; leva horas, com teto de 355 min)'
         required: false
         default: ''
+      reler_desde:
+        description: 'reler os zips de 7 dias a partir de AAAA-MM-DD, para o produto novo que so nasce do zip (minutos); vazio = rodada normal'
+        required: false
+        default: ''
       alarmes_de:
         description: 'refazer o historico dos alarmes do inversor desde AAAA-MM-DD (cofre + sungrow-raw); vazio = rodada normal'
         required: false
@@ -146,6 +150,7 @@ jobs:
           SCADA_RAW: scada-raw
           OUT: dados
           REFAZER: ${{ github.event.inputs.refazer }}
+          RELER_DESDE: ${{ github.event.inputs.reler_desde }}
           CACHE_BLOB_DIR: ${{ github.workspace }}/.cache-sungrow
           # 💰 custo-saida-pipeline (15/12/2026): o export do SCADA usado nos ultimos 7 dias fica na copia mesmo quando a rodada nao o le. A
           #    busca funda da primeira rodada do dia com zips novos le ~1 GB de exports antigos (que nao mudam desde 15/10) e a poda os apagava

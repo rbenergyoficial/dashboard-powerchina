@@ -377,8 +377,8 @@ const TOL_R = 0.00005 + TOL_E / Math.min(...[...INVS, VELHO].map(eDia));
 // a serie publicada da estacao (estacao_logger_30min.json), plana, nos dias do cenario: sem ela o gerador aborta
 const ESTACAO = { serie: Array.from({ length: 12 * 48 }, (_, i) => { const t = new Date(Date.parse('2026-09-24T00:00:00-03:00') + i * 18e5 - 3 * 36e5)
   .toISOString().slice(0, 16) + ':00-03:00'; return Object.assign({ t, ms: Date.parse(t) }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((u) => ({ ['e' + u]: 500 }))); }) };
-function roda(gen) {
-  const env = Object.assign({}, process.env, { LOCAL_RAW_DIR: RAW, LOCAL_SCADA_DIR: SC, LOCAL_OUT_DIR: OUT, LOCAL_INV_SCADA: path.join(raiz, 'inv_scada_hist.json') });
+function roda(gen, mais) {
+  const env = Object.assign({}, process.env, { LOCAL_RAW_DIR: RAW, LOCAL_SCADA_DIR: SC, LOCAL_OUT_DIR: OUT, LOCAL_INV_SCADA: path.join(raiz, 'inv_scada_hist.json') }, { RELER_DESDE: '' }, mais);
   return execFileSync('node', [gen], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 const le = (n) => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(OUT, n))).toString('utf8'));
@@ -537,6 +537,19 @@ function cenario(gen, lib) {
     log = roda(gen);
     R.okIdem = /novos ou mudados: 0/.test(log) && arqs(OUT).every((n) => semGerado(n) === antes[n]) && arqs(OUT).length === Object.keys(antes).length;
     R.okNaoRepete = lidosFundo(log) === 0;
+    /* 2b · a carga de 7 dias (sungrow-carga-7dias, RELER_DESDE): apagados os arquivos das grandezas de 28/09 e de 01/10 (o dia ja lido antes de o produto
+       existir) e o estado na curva, a releitura desde 26/09 traz de volta 28/09 e a curva iguais, NAO traz 01/10 (o zip dele termina fora da janela) e nada
+       mais muda; data torta e data sem zip param sem gravar */
+    { const g28 = 'hist/sg_gr_M1_TS5_2026-09-28.json', g01 = 'hist/sg_gr_M1_TS5_2026-10-01.json', cv = 'sg_curva_M1_TS5.json', tinha = !!antes[g28] && !!antes[g01] && /"st":/.test(antes[cv] || '');
+      const b01 = tinha ? fs.readFileSync(path.join(OUT, g01)) : null;
+      if (tinha) { for (const n of [g28, g01]) fs.unlinkSync(path.join(OUT, n)); const c = le(cv); for (const l of c.serie) if (l.d >= '2026-09-26' && l.d <= '2026-09-30') { delete l.st; delete l.fa; } grava(cv, c); }
+      const semNada = Object.fromEntries(arqs(OUT).map((n) => [n, semGerado(n)]));
+      const para = (d) => { try { roda(gen, { RELER_DESDE: d }); return false; } catch (x) { return arqs(OUT).length === Object.keys(semNada).length && arqs(OUT).every((n) => semGerado(n) === semNada[n]); } };
+      R.okRelerPara = tinha && para('26/09/2026') && para('2026-02-30') && para('2025-01-10');
+      const lr = roda(gen, { RELER_DESDE: '2026-09-26' }), dif = Object.keys(antes).filter((n) => !fs.existsSync(path.join(OUT, n)) || semGerado(n) !== antes[n]);
+      R.okReler = tinha && /reler desde 2026-09-26 \(7 dias\): 3 zip/.test(lr) && /novos ou mudados: 3(?!\d)/.test(lr) && dif.join() === g01 && arqs(OUT).length === Object.keys(antes).length - 1;
+      R.txt.reler = (lr.match(/reler desde[^\n]*/) || ['?'])[0] + ' · diferem: ' + (dif.join(', ') || 'nenhum') + (tinha ? '' : ' · SEM os arquivos das grandezas no cenario');
+      if (b01) fs.writeFileSync(path.join(OUT, g01), b01); }
     // 3 · migracao por MARCA, com o esquema 6 FIEL (o que esta no ar desde os MPPT): o historico igual (as strings nunca foram para
     //     ele), e SEM os arquivos das strings e da curva (sg-logger-str, 13/10/2026; os demais ja existem e ficam)
     const h = le('sg_hist.json'); h.esquema = 7;   // o esquema 7 (sg-logger-str) e o que esta no ar; o 8 traz a energia CC e CA de 5 min (sg-frota-dia)
@@ -661,6 +674,8 @@ ok(R.okSaudeCampos, 'sg_saude_M1: a linha do 601 em 29/09 campo a campo igual ao
 ok(R.okSaudeResumo, 'sg_saude: alarme x falha e rede x equipamento contados em separado, evento em qualquer dia, grandeza fisica so do dia inteiro (dia misto 29/09): ' + R.txt.saude);
 ok(R.okParado, 'o inversor parado o dia inteiro, lido inteiro, num dia em que a usina gerou: parcial = false');
 ok(R.okIdem, 'segunda rodada: nenhum zip novo, produtos identicos');
+ok(R.okReler, 'a carga de 7 dias (RELER_DESDE): so os zips da janela, o dia sem grandezas volta igual e o resto nao muda: ' + R.txt.reler);
+ok(R.okRelerPara, 'RELER_DESDE torta ou sem zip nenhum: para sem gravar');
 ok(R.okNaoRepete, 'segunda rodada: a busca funda nao se repete (nenhum dado novo do inversor sem posicao)');
 ok(R.okMigra, 'historico de esquema 7 FIEL (sem o resumo da frota): relido inteiro, produtos identicos (os arquivos refeitos)');
 ok(R.okBuscaVolta, 'dia novo do inversor sem posicao: a busca volta (1 export) e a memoria anda para 26/09');
@@ -783,6 +798,9 @@ planta('busca que nao para no casamento', 'if (!faltam.length) break;', '', 'okB
 planta('busca nunca repetida', 'busca[sn] !== ultimo(sn)', '!(sn in busca)', 'okBuscaVolta');
 planta('busca sem memoria', ' && busca[sn] !== ultimo(sn)', '', 'okNaoRepete');
 // na transicao 3 -> 4 o que importa e RELER os zips (o arquivo por eletrocentro so se constroi lendo); migrar sem reler tem de reprovar
+planta('carga de 7 dias sem reler', ' || doReler(z.nome)', '', 'okReler');
+planta('carga de 7 dias sem a janela', 'C.noPeriodo(nome, RELER_DESDE, DIAS_5MIN)', 'true', 'okReler');
+planta('carga com data sem zip passa calada', 'if (RELER_DESDE && !nReler) throw', 'if (false) throw', 'okRelerPara');
 planta('migra sem reler os zips', 'const lidosAnt = REFAZER || migra ? null :', 'const lidosAnt = REFAZER ? null :', 'okMigra');
 /* sg-ts-logger: na primeira carga (sem historico publicado) os reparos nascem feitos. Pendentes, o reparo vivo (que rele o M10 e nao
    acha o logger do M1/TS7 no cenario) avisaria e releria os zips do M1 em TODA rodada: a segunda rodada deixa de ser identica */

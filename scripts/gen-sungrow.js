@@ -62,6 +62,11 @@ const RAW = process.env.RAW || 'sungrow-raw';
 const SCADA_RAW = process.env.SCADA_RAW || 'scada-raw';
 const OUT = process.env.OUT || 'dados';
 const REFAZER = !!process.env.REFAZER;
+/* sungrow-carga-7dias (27/12/2026): RELER_DESDE=AAAA-MM-DD (so no dispatch) rele tambem os zips dos DIAS_5MIN dias a partir da data. Serve ao produto
+   novo que so nasce do zip (as grandezas de 5 min): o dia relido se funde ao publicado pelas mesmas regras do zip reenviado. Vazio = rodada normal */
+const RELER_DESDE = (process.env.RELER_DESDE || '').trim();
+if (RELER_DESDE && !(/^20\d\d-\d\d-\d\d$/.test(RELER_DESDE) && new Date(RELER_DESDE + 'T00:00:00Z').toJSON() && new Date(RELER_DESDE + 'T00:00:00Z').toISOString().slice(0, 10) === RELER_DESDE)) {
+  throw new Error('RELER_DESDE "' + RELER_DESDE + '": esperado AAAA-MM-DD'); }
 const C = require('./lib-sungrow-cofre.js');
 /* custo-sungrow (24/10/2026): os exports do SCADA que a identificacao le (os K_EXPORTS mais novos de cada usina, ~201 MB por rodada,
    medido em 24/10) nao mudam depois de gravados e o export parou em 14/10: a copia em disco da execucao anterior vale (lib-cache-blob,
@@ -368,7 +373,11 @@ async function* adiante(lista, n) {
      (um ensaio, uma fonte recortada) continua gerando o resto */
   const semZip = reparos.filter((id) => !raw.some((z) => idsDoZip(z.nome).includes(id)));
   if (semZip.length) console.error('::warning::gen-sungrow: reparo ' + semZip.join(', ') + ': nenhum zip casa o prefixo ' + semZip.map((id) => REPAROS[id].reler.join(', ')).join(' · ') + '; a marca NAO anda');
-  const novos = releDisp ? raw : raw.filter((z) => lidos.get(z.nome) !== z.bytes || doReparo(z.nome));
+  const doReler = (nome) => !!RELER_DESDE && C.noPeriodo(nome, RELER_DESDE, DIAS_5MIN), nReler = raw.filter((z) => doReler(z.nome)).length;
+  // data sem zip nenhum e engano de quem disparou: para antes de gravar, em vez de ficar verde sem ter relido nada
+  if (RELER_DESDE && !nReler) throw new Error('RELER_DESDE ' + RELER_DESDE + ': nenhum zip termina nos ' + DIAS_5MIN + ' dias a partir dela; nada foi gravado');
+  if (RELER_DESDE) console.log('reler desde ' + RELER_DESDE + ' (' + DIAS_5MIN + ' dias): ' + nReler + ' zip(s)');
+  const novos = releDisp ? raw : raw.filter((z) => lidos.get(z.nome) !== z.bytes || doReler(z.nome) || doReparo(z.nome));
   // a rodada que rele TODOS os zips: o dia relido substitui o dia inteiro no arquivo de 5 min do eletrocentro (sg-ts-logger)
   const releTudo = REFAZER || migra || releDisp;
   console.log('fonte ' + FONTE + ': ' + raw.length + ' zips · novos ou mudados: ' + novos.length + (REFAZER ? ' (REFAZER)' : releDisp ? ' (sem sg_disp_hist: todos)' : '')

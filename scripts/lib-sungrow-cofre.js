@@ -133,4 +133,13 @@ function uniao(raw, deCofre) {
   return [...m.values()];
 }
 
-module.exports = { COFRE, PREFIXO, NOME_RAW, mapeia, compara, uniao, lote };
+/* sungrow-carga-7dias (27/12/2026, RELER_DESDE): o zip cujo ULTIMO dia (`20.12 A 26.12.zip` -> 26.12; `26.12.zip` -> 26.12) cai nos `n` dias a partir
+   de `desde`. O nome nao tem o ano: a janela o decide (vale na virada do ano), sem depender do relogio. Nome sem data no fim fica fora */
+function noPeriodo(nome, desde, n) {
+  const m = /(?:^| )(\d\d)\.(\d\d)\.zip$/i.exec(lote(nome));
+  if (!m) return false;
+  for (let i = 0; i < n; i += 1) if (new Date(Date.parse(desde + 'T00:00:00Z') + i * 864e5).toISOString().slice(5, 10) === m[2] + '-' + m[1]) return true;
+  return false;
+}
+
+module.exports = { COFRE, PREFIXO, NOME_RAW, mapeia, compara, uniao, lote, noPeriodo };
