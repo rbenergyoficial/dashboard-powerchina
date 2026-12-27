@@ -95,7 +95,7 @@ const LEITORES = {
   'must-intra.yml': ['alerta-must.js'],
   'inv-scada.yml': ['ensaio-inv-scada-dia.js'],
   'executivo.yml': ['ensaio-aovivo.js', 'ensaio-atingido-mwh.js', 'ensaio-corte-ufv.js', 'ensaio-disp-declarada.js --produto',
-    'ensaio-fechamento-dia.js', 'ensaio-fontes-exec.js --produto', 'ensaio-hierarquia.js', 'ensaio-historico-projecao.js --produto',
+    'ensaio-fechamento-dia.js', 'ensaio-fontes-exec.js --produto', 'ensaio-ger-conjunto.js --produto', 'ensaio-hierarquia.js', 'ensaio-historico-projecao.js --produto',
     'ensaio-historico-projecao.js --registro', 'ensaio-irr-datalogger.js --produto', 'ensaio-irr-ons-tag.js --produto',
     'ensaio-irr-rotulo.js --produto', 'ensaio-irr-travada.js --produto', 'ensaio-liquidada-produto.js', 'ensaio-manchete-mwh.js',
     'ensaio-manchete-noite.js --produto', 'ensaio-manchete-remendo.js', 'ensaio-mes-aberto.js', 'ensaio-motivo-ufv.js', 'ensaio-par-mwh.js',
