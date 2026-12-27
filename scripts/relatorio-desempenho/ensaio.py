@@ -108,6 +108,9 @@ def casos(g):
                 if nn == 1: x.update({p + 'n_cc': 10, p + 'n_conta': 10, p + 'n_placa': 10})
             W['perdas_diario.json']['serie'].append(x)
     caso('mes em curso: perdas pelos dias completos de cada usina, contrato pela soma', lambda: (lambda p: p['Complexo'] == [6, 5400.0, 5292.0, 5238.0, 5184.0, 54.0] and p['PPA'] == [6, 3600.0, 3528.0, 3492.0, 3456.0, 36.0])(roda(mu(perd), '2026-12-07')['hist']['2026-12']['perdas']))
+    def negat(W): perd(W); [x.update(M1_e_med=97.3, M1_e_liq=96.3, Complexo_e_med=865.3, Complexo_e_liq=856.3) for x in W['perdas_diario.json']['serie']]
+    caso('mes em curso com o medidor acima do contador: so a aba de perdas espera, com aviso; o mes sai', lambda: (lambda D: D['hist']['2026-12']['perdas'] is None and D['hist']['2026-12']['sem']['perdas'] == 'h_perdas' and D['vivo']['fontes']['perdas'] is None
+                                                                                                                         and c(D, '2026-12')['entregue'] == 2700.0 and D['hper']['2026-12']['perdas'] is None and any('perdas de fora' in a and 'M1' in a for a in g['AVISOS']))(roda(mu(negat), '2026-12-07')))
     caso('mes em curso sem perdas completas: aba vazia com a razao', lambda: (lambda h: h['perdas'] is None and h['sem']['perdas'] == 'h_perdas')(roda(A, '2026-12-07')['hist']['2026-12']))
     X = fecha_base(g, mundo('2026-12-07', '2026-12-05', ons_hora='21:00'))
     caso('dia do operador sem as 23:30 nao entra', lambda: (lambda D: D['vivo']['fontes']['ons'] == '2026-12-04' and D['vivo']['ate'] == '2026-12-06' and c(D, '2026-12')['hr'] == 0 and c(D, '2026-12')['imp'] == 360.0)(roda(X, '2026-12-07')))
@@ -188,7 +191,7 @@ def quebrado(roda, W, g, c):      # o modulo do dia a dia falha: o resto do prod
 
 
 # gerador quebrado de proposito: o ensaio tem de reprovar cada um
-PLANTIOS = [('conta o dia de hoje', 'while d.isoformat() < HOJE:', 'while d.isoformat() <= HOJE:'), ('ignora o atraso do operador', 'tem = lambda k: k <= ONS and all(', 'tem = lambda k: True or all('),
+PLANTIOS = [('perda fora da faixa no mes aberto derruba o produto', "if ruim: fora.append(", "if False: fora.append("), ('conta o dia de hoje', 'while d.isoformat() < HOJE:', 'while d.isoformat() <= HOJE:'), ('ignora o atraso do operador', 'tem = lambda k: k <= ONS and all(', 'tem = lambda k: True or all('),
             ('meta do mes cheio', "meta=round(s['meta_mwh'] * fr, 2)", "meta=round(s['meta_mwh'], 2)"), ('P50 do mes cheio', "B['p50_mes'][str(int(m[5:]))] * fr", "B['p50_mes'][str(int(m[5:]))]"),
             ('mes virado fecha sem documento', "PER = [(m, 'm', [m], m in DV) for m in MESES]", "PER = [(m, 'm', [m], m == UM) for m in MESES]"), ('aceita dia do operador pela metade', "if ca[11:16] != '23:30' and ONS:", 'if False:'),
             ('nao confere o emitido', "if i not in P or P[i]['v'] != esp:", 'if False:'), ('sem guarda de idade', 'agora - at > dt.timedelta(hours=30)', 'False'), ('possivel = entregue + impedida', "poss=round(sum(co[(u, k)]['potencial_mwh']", "poss=round(sum(sd[(u, k)] + co[(u, k)]['cortado_mwh'] + 1"),

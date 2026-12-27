@@ -194,7 +194,12 @@ def gera(le, agora=None):
         DIA[m] = dict(g=g, i=im)
     # ------------------------------------------------ historico por mes fechado (perdas, ONS, ativos, documentos): vem da base; o periodo soma os meses que tem o dado
     H, HP = dict(B.get('hist') or {}), collections.OrderedDict()
+    fora = []
     for m, h in HV.items():
+        # mes em curso com poucos dias: a diferenca entre o medidor e os contadores (exatidao dos dois) ainda nao se compensou e a perda sai negativa.
+        # A aba de perdas espera, com aviso; energia, meta, PR e corte nao dependem dela. Mes com documento continua barrado abaixo.
+        ruim = ['%s %.2f/%.2f/%.2f' % ((e,) + q) for e, x in (h['perdas'] or {}).items() for q in [(pc(x[1] - x[2], x[1]) or 0, pc(x[3] - x[4], x[3]) or 0, pc(x[5], x[4]) or 0)] if not all(0 <= round(v, 2) <= 10 for v in q)]
+        if ruim: fora.append('%s perdas de fora (conversao/medicao/consumo %%): %s' % (m, ', '.join(ruim))); h['perdas'] = None; h['sem']['perdas'] = 'h_perdas'; h['ate']['perdas'] = None
         iv = [DIA[m]['i']['Complexo'][j] if j < len(DIA[m]['i']['Complexo']) else None for j in range(nd(m))]
         h['ons']['impedida'] = iv if any(x is not None for x in iv) else None
         H[m] = h
@@ -240,6 +245,7 @@ def gera(le, agora=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import dia_a_dia
     try: dx, AVISOS[:] = dia_a_dia.monta(le, P, MESES, DIA, H, CAP, G, AO, B['p_cc_mwp'])
     except Exception as e: dx = None; AVISOS[:] = ['bloco inteiro de fora: %s %s' % (type(e).__name__, e)]
+    AVISOS.extend(fora)
     return dict(dx=dx, ult=ULT, retrato=B['retrato'], retr=B.get('retr', {}), hist=H, hper=HP, vivo=vivo, meses=MESES, ents=ENT, usinas=U, grupos=G, cap=CAP, gf=GF, per=P, ids=ids, dia=DIA), nf[0]
 
 
