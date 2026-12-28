@@ -1,0 +1,35 @@
+name: Supervisorio do SIGO -> supervisorio_dia.json (o ultimo dia gravado, D+1)
+on:
+  schedule:
+    - cron: '35 11 * * *' # 08:35 BRT — depois do backup do bruto (06:20), da estacao (06:47) e dos inversores (06:52)
+    - cron: '55 15 * * *' # 12:55 BRT — repescagem; se o dia ja saiu, termina sem baixar o bruto
+  workflow_dispatch:
+concurrency:
+  group: gen-supervisorio-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    # Sem a chave da conta: le e grava pela lib-conteiner com o token do proprio job (como o sager-disp.yml).
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 20
+    steps:
+      - name: So roda a partir do main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::este workflow so roda a partir do main: a credencial federada vale so para o main"
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version: '20' }
+      - run: npm i @azure/storage-blob@12
+      - name: Ensaio · supervisorio (escolha do dia, conferencia e plantios, sem rede)
+        run: node scripts/ensaio-supervisorio.js
+      - name: Gerar supervisorio_dia.json
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/gen-supervisorio.js
