@@ -83,6 +83,22 @@ jobs:
           MAIL_PARA: ${{ vars.MAIL_PARA }}
         run: node scripts/gen-relogio-watchdog.js
 
+      # 1b · O RELATORIO DIARIO SAIU? (aviso-diario-nao-enviado, 27/12/2026) So o relogio do Azure dispara o diario; das 21:00 de
+      #      Brasilia em diante cobra a fila e os dois comprovantes do servidor (grupo e e-mail). Mora aqui porque o vigia tem o
+      #      cron do GitHub como segundo gatilho: com o relogio parado, o aviso ainda sai.
+      - name: O relatório diário e o painel do mês saíram?
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZ_MAIL_TENANT_ID: ${{ vars.AZ_MAIL_TENANT_ID }}
+          AZ_MAIL_CLIENT_ID: ${{ vars.AZ_MAIL_CLIENT_ID }}
+          MAIL_DE: ${{ vars.MAIL_DE }}
+          MAIL_PARA: ${{ vars.MAIL_PARA }}
+        run: node scripts/aviso-diario.js
+
       # 2 · O SELO CONSEGUE FICAR VERMELHO? Le os blobs PUBLICOS e exige que todo selo que mostra
       #     idade carregue a ancora e os limiares — sem eles o selo congela no ultimo valor bom
       #     quando o gerador para, que foi o defeito de 13/09/2026. Roda com `!cancelled()` porque um

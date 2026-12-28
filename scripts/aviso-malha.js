@@ -224,4 +224,4 @@ async function main() {
 }
 
 if (require.main === module) main().then((c) => process.exit(c)).catch((e) => { console.error('ERRO: ' + (e && e.message ? e.message : e)); process.exit(1); });
-else module.exports = { decideMalha, decideAcervo, decideVencimentos, idsDoTexto, marcaNovos, ACERVO_PRAZO_MIN, ACERVO_JANELA, ACERVO_FECHA };
+else module.exports = { decideMalha, decideAcervo, decideVencimentos, idsDoTexto, marcaNovos, idsAvisados, ACERVO_PRAZO_MIN, ACERVO_JANELA, ACERVO_FECHA };

@@ -88,7 +88,7 @@ const SEM_STORAGE = ['audita-must.yml', 'audita-way2-grandezas.yml', 'ensaio-ale
    O ensaio sem rede não entra aqui: ele não pode ter credencial nenhuma. */
 const LEITORES = {
   'trafo-medidor.yml': ['ensaio-trafo-way2.js --produto'],
-  'vigia.yml': ['ensaio-selo-frescor.js'],
+  'vigia.yml': ['ensaio-selo-frescor.js', 'aviso-diario.js'],   // aviso-diario (27/12/2026): le a fila e os comprovantes do envio pelo OIDC
   'ons-consolidado.yml': ['ensaio-portao-gemeo.js --produto', 'ensaio-gemeo-mwh.js', 'ensaio-ppc.js'],
   'estacao-logger.yml': ['ensaio-agente-dia.js'],
   'ppc.yml': ['ensaio-ppc-duracao.js --produto'],

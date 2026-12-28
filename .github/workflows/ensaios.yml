@@ -20,6 +20,7 @@ on:
     paths:
       - 'scripts/**'
       - '.github/workflows/ensaios.yml'
+      - 'relogio/agenda-externa.json'          # aviso-diario-nao-enviado (27/12/2026): o prazo do aviso e julgado sobre ela
       - 'relogio/agenda.json'                  # cadeia-manha (07/11/2026): a ordem da cadeia da manha e julgada sobre a agenda
       # a fiacao da copia do historico do medidor nesses tres e julgada aqui (ensaio-le-blob, item 9), e so aqui para o executivo
       - '.github/workflows/executivo.yml'
@@ -216,6 +217,9 @@ jobs:
       - name: Ensaio · aviso da malha (sem rede)
         if: always()
         run: node scripts/ensaio-aviso-malha.js
+      - name: Ensaio · aviso de relatorio nao enviado (sem rede)
+        if: always()
+        run: node scripts/ensaio-aviso-diario.js
 
       # A energia e a demanda do mes da Way2 (gen-way2-mes.js): as tres
       # chamadas, a guarda de forma, a comparacao ponto x dia (hoje e ontem vivos) e o corpo gravado exato.
