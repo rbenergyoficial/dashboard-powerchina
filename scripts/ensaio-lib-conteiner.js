@@ -45,6 +45,7 @@ const MIGRADOS = {
   'irradiancia-ons.yml': { 'gen-irradiancia-ons.js': null },
   'sager-disp.yml': { 'gen-sager-disp.js': null, 'gen-sager-painel.js': null },
   'supervisorio.yml': { 'gen-supervisorio.js': null },   // supervisorio (28/12/2026): ja nasce sem a chave
+  'auditoria-sinais.yml': { 'gen-auditoria-sinais.js': null },   // auditoria-sinais (30/12/2026): ja nasce sem a chave
   'auditoria.yml': { 'gen-auditoria.js': null },   // auditoria-pagina: ja nasce sem a chave
   'fprod.yml': { 'gen-fprod.js': null },                                                       // fprod-auto (20/11/2026): ja nasce sem a chave
   'intervalos.yml': { 'gen-intervalos.js': null },                                             // intervalos-dados (24/12/2026): ja nasce sem a chave

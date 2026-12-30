@@ -32,6 +32,7 @@ on:
       - '.github/workflows/irradiancia-ons.yml'
       - '.github/workflows/sager-disp.yml'
       - '.github/workflows/supervisorio.yml'   # supervisorio: a mesma fiacao sem a chave
+      - '.github/workflows/auditoria-sinais.yml'   # auditoria-sinais: a mesma fiacao sem a chave
       - '.github/workflows/auditoria.yml'   # auditoria-pagina: a mesma fiacao sem a chave
       - '.github/workflows/fprod.yml'             # fprod-auto (20/11/2026): a mesma fiacao
       - '.github/workflows/way2-mes.yml'          # plano OIDC, etapa 4, grupo 2: a mesma fiacao
