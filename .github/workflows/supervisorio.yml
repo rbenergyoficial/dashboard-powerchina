@@ -2,7 +2,7 @@ name: Supervisorio do SIGO -> supervisorio_dia.json (o ultimo dia gravado, D+1)
 on:
   schedule:
     - cron: '35 11 * * *' # 08:35 BRT — depois do backup do bruto (06:20), da estacao (06:47) e dos inversores (06:52)
-    - cron: '55 15 * * *' # 12:55 BRT — repescagem; se o dia ja saiu, termina sem baixar o bruto
+    - cron: '15 16 * * *' # 13:15 BRT — repescagem, depois dos inversores das 12:47 (gravam ate ~13:00); se o dia ja saiu, termina sem baixar o bruto
   workflow_dispatch:
 concurrency:
   group: gen-supervisorio-${{ github.ref }}
