@@ -97,6 +97,11 @@ jobs:
         if: always()
         run: node scripts/ensaio-coleta-prazo.js
 
+      # rateio-circuito-mudo (30/12/2026): circuito sem leitura nao e circuito em zero na divisao por usina. Dias forjados, sem rede.
+      - name: Ensaio · a divisao por usina com circuito sem leitura (arquivador da Way2)
+        if: always()
+        run: node scripts/ensaio-circuito-mudo.js
+
       # A leitura condicional do historico do medidor (lib-le-blob) e a fiacao de TODOS os geradores que a usam. Nos workflows de
       # producao (way2-agg, way2-recent) roda so a parte de cada um: um lote que mexe no gen-pr nao congela o agregado nem o ao vivo.
       - name: Ensaio · a leitura condicional do historico do medidor (lib-le-blob, todos os geradores)

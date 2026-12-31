@@ -60,6 +60,9 @@ jobs:
       # PROMOVER w2-bruta-usina: a bruta de 34,5 kV por usina num dia sintetico ANTES de reescrever o diario.
       - name: Ensaio · bruta por usina (lib)
         run: node scripts/ensaio-w2-bruta-usina.js --lib
+      # rateio-circuito-mudo: a divisao da liquida por usina com circuito sem leitura, em dias forjados, ANTES de reescrever o diario.
+      - name: Ensaio · divisao por usina com circuito sem leitura (lib)
+        run: node scripts/ensaio-circuito-mudo.js
       # lote fonte-perfil-way2: o pico de 5 min por usina e por contrato (soma simultanea) num dia forjado ANTES de reescrever o diario.
       - name: Ensaio · pico de 5 min por usina e as fontes do executivo (lib)
         run: node scripts/ensaio-fontes-exec.js --lib --pico

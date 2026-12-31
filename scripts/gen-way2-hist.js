@@ -136,11 +136,35 @@ function rollupDia(j, day) {
   // noturno na proporção do consumo de cada usina. Um guard `brutaTot <= 0` mandava esses 144 slots
   // (metade do dia!) para um rateio alternativo pela bruta diurna — desvio da equação, corrigido.
   const ufvLiq = {}; for (const u in UFV_CIRC) ufvLiq[u] = 0;
-  for (const t of tset) {
-    let brutaTot = 0; for (const pid of ALL_CIRC) brutaTot += (smap[pid][t] || 0);
-    if (brutaTot === 0) continue;                 // só o 0/0 real fica de fora
+  // CIRCUITO SEM LEITURA NÃO É CIRCUITO EM ZERO (rateio-circuito-mudo, 30/12/2026). Em 30/12/2026 a Way2 caiu com seis circuitos
+  // parados em 13:20 e o resto em 14:35: o mudo entrava como zero, saía do denominador e a energia dele ia para as outras usinas
+  // (M3 -9,5 %, M7 +8,1 % no relatório diário). O total dos mudos é MEDIDO: a líquida do ponto de conexão, levada à bruta pela
+  // razão entre as duas, menos a bruta dos circuitos lidos. Só a divisão ENTRE os mudos é estimada, pela parte de cada um, e a
+  // usina sai marcada em `ufv_estimado` (registros estimados). A razão e as partes vêm da última hora de sol com tudo lido
+  // antes do furo; sem ela (mudo desde a madrugada), a razão mediana de dezembro/2026 e a potência instalada do circuito.
+  // Com menos de 5 % da outorga a razão não vale, e os mudos seguem a proporção com os lidos. Trafo sem leitura: fica como era.
+  const REF_SLOTS = 12, SOL_KW = 0.05 * OUTORGA_MW * 1000, RAZAO_LIQ_BRUTA = 0.9946;
+  const ufv_estimado = {}; let ref = [], capCirc = null;   // ref: os últimos registros de sol com os 22 circuitos e os 2 trafos
+  for (const t of [...tset].sort()) {
+    const val = {}, mudos = []; for (const pid of ALL_CIRC) if (t in smap[pid]) val[pid] = smap[pid][t]; else mudos.push(pid);
+    const comTrafos = t in smap[6196] && t in smap[6197];
     const liqTot = (smap[6196][t] || 0) + (smap[6197][t] || 0);
-    for (const u in UFV_CIRC) { let bu = 0; for (const pid of UFV_CIRC[u]) bu += (smap[pid][t] || 0);
+    if (!mudos.length) { if (comTrafos && liqTot > SOL_KW) ref = ref.concat([t]).slice(-REF_SLOTS); }
+    else if (comTrafos && mudos.length < ALL_CIRC.length) {
+      if (!ref.length && !capCirc) { const K = require('./lib/portal-vivo.js').CAP_CIRC; capCirc = {}; for (const u in UFV_CIRC) UFV_CIRC[u].forEach((pid, i) => { capCirc[pid] = K[u][i]; }); }
+      const peso = (pid) => (ref.length ? ref.reduce((a, k) => a + smap[pid][k], 0) : capCirc[pid]);
+      const total = ALL_CIRC.reduce((a, pid) => a + peso(pid), 0), dosMudos = mudos.reduce((a, pid) => a + peso(pid), 0);
+      const lidos = ALL_CIRC.reduce((a, pid) => a + (val[pid] || 0), 0);
+      const razao = ref.length ? ref.reduce((a, k) => a + smap[6196][k] + smap[6197][k], 0) / total : RAZAO_LIQ_BRUTA;
+      const falta = liqTot > SOL_KW ? Math.max(0, liqTot / razao - lidos) : lidos * dosMudos / (total - dosMudos);
+      if (dosMudos > 0 && Number.isFinite(falta)) {
+        for (const pid of mudos) val[pid] = falta * peso(pid) / dosMudos;
+        for (const u in UFV_CIRC) if (UFV_CIRC[u].some(pid => mudos.includes(pid))) ufv_estimado[u] = (ufv_estimado[u] || 0) + 1;
+      }
+    }
+    let brutaTot = 0; for (const pid of ALL_CIRC) brutaTot += (val[pid] || 0);
+    if (brutaTot === 0) continue;                 // só o 0/0 real fica de fora
+    for (const u in UFV_CIRC) { let bu = 0; for (const pid of UFV_CIRC[u]) bu += (val[pid] || 0);
       ufvLiq[u] += bu / brutaTot * liqTot * 5 / 60 / 1000; }
   }
   const ufv_liq_mwh = {}; for (const u in ufvLiq) ufv_liq_mwh[u] = r(ufvLiq[u], 3);
@@ -194,6 +218,7 @@ function rollupDia(j, day) {
     completo: nn >= SLOTS_COMPLETO,               // ~24h de dados
     ufv_slots,                                     // registros de 5 min com todos os circuitos da usina (ou do contrato)
     ufv_completo,
+    ...(Object.keys(ufv_estimado).length ? { ufv_estimado } : {}),   // registros de 5 min com circuito mudo estimado; ausente = nenhum
   };
 }
 
