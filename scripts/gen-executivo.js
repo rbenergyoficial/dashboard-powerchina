@@ -24,6 +24,7 @@
  * Env: a credencial pela lib-conteiner (DADOS_STORAGE, ou o OIDC do job) · OUT_CONTAINER=dados · OUT_BLOB=executivo.json · LOCAL_OUT p/ teste.
  */
 const rot = require('./lib-rotulos.js');
+const DI = require('./lib-dia-incompleto');
 const LD = require('./lib-le-dados');   // Fase 2: leitura de `dados` com credencial (o https do Open-Meteo passa por ela, direto)
 const zlib = require('zlib');
 // rateio MUST reaproveitado do arquivador — ver nota em gen-way2-hist.js
@@ -606,6 +607,15 @@ async function writeOut(obj, nome, opts) {
     // do complexo (6233) em vez dos dois transformadores da SE, que e o que o rollup usa.
     // Fica registrado para ninguem reabrir isso: a diferenca era da MINHA medicao.
   } catch (e) { console.log('way2_energia_mes.json indisponivel (' + e.message + ') — segue com o rollup'); }
+
+  // ---------- DIA PASSADO QUE A MEDICAO GUARDOU PELA METADE (PROMOVER dia-incompleto-fora) ----------
+  // O way2_daily traz `completo: false` no dia sem as 24 h, e a marca era ignorada: 30/12/2026 (175 de 288 leituras) saiu como
+  // dia fechado com 1.781,62 MWh, contra 2.175,8 MWh do ONS. O dia sai de TODAS as contas (mes, meta rateada, ritmo, projecao) e
+  // fica como dia ainda sem medicao. DEPOIS da liquidada, de proposito: com a energia oficial o dia volta sozinho.
+  const inc = DI.separa(daily.dias);
+  daily.dias = inc.dias;
+  if (inc.fora.length) console.log('::warning::medicao pela metade, sem a liquidada, fora das contas: '
+    + inc.fora.map(x => x.dia + ' (' + x.leituras + ' de 288 leituras, ' + x.lido_mwh + ' MWh)').join(', '));
 
   // ---------- 1) complexo por mês, a partir do ons_restricao_all ----------
   const M = {};   // mes -> acumuladores
@@ -2012,6 +2022,8 @@ async function writeOut(obj, nome, opts) {
     // dados — o gráfico dizia jun/26 mostrando julho. Cada linha carrega `mes` p/ o filtro casar.
     // `dia_num` (1..31) alimenta o eixo numérico do painel Trend; `dia_ts` saiu (ninguém mais usa e
     // multiplicar por 11 meses só engordava o blob).
+    // os dias passados que a medicao guardou pela metade, fora das contas: a tela diz qual dia falta, em vez de so pular
+    medicao_incompleta: inc.fora,
     serie_dia_ufv: (() => {
       const out = [];
       const capPpa = PPA.reduce((a, u) => a + CAP_UFV[u], 0);

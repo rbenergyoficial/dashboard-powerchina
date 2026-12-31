@@ -180,6 +180,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/ensaio-janela-conjunto.js
 
+      # o dia que a medicao guardou pela metade fica fora das contas (PROMOVER dia-incompleto-fora): a regra e o plantio. Sem rede.
+      - name: Ensaio · o dia de medicao pela metade (regra)
+        id: dincomp_regra
+        if: ${{ !cancelled() }}
+        run: node scripts/ensaio-dia-incompleto.js --lib
+
       # Cada gerador depende so dos ensaios de regra das libs DELE (lote5-workflows). O benchmark usa a lib-ref-conjunto e a lib-rotulos;
       # o executivo, todas as de cima menos as quatro da irradiancia e a do PR. Os ensaios de produto ficam presos ao gerador que julgam.
       - name: Gerar benchmark_ne.json (corte do NE, solar e eolico)
@@ -195,7 +201,7 @@ jobs:
 
       - name: Gerar executivo.json
         id: gen_exec
-        if: ${{ !cancelled() && steps.r_aovivo.outcome == 'success' && steps.r_tol_rateio.outcome == 'success' && steps.r_disp_decl.outcome == 'success' && steps.r_manchete_rem.outcome == 'success' && steps.r_manchete_noite.outcome == 'success' && steps.r_hist_proj.outcome == 'success' && steps.r_fontes_exec.outcome == 'success' && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' && steps.jc_regra.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.r_aovivo.outcome == 'success' && steps.r_tol_rateio.outcome == 'success' && steps.r_disp_decl.outcome == 'success' && steps.r_manchete_rem.outcome == 'success' && steps.r_manchete_noite.outcome == 'success' && steps.r_hist_proj.outcome == 'success' && steps.r_fontes_exec.outcome == 'success' && steps.refconj_regra.outcome == 'success' && steps.gerconj_regra.outcome == 'success' && steps.jc_regra.outcome == 'success' && steps.dincomp_regra.outcome == 'success' }}
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -228,6 +234,12 @@ jobs:
         env:
           DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado: a SAS de leitura (revogavel), nao o OIDC que grava
         run: node scripts/ensaio-liquidada-produto.js
+
+      - name: Ensaio · o dia de medicao pela metade (produto)
+        if: ${{ !cancelled() && steps.gen_exec.outcome == 'success' }}
+        env:
+          DADOS_SAS: ${{ secrets.DADOS_LEITURA }}   # so le o publicado
+        run: node scripts/ensaio-dia-incompleto.js --produto
 
       # Segunda rota sobre o PRODUTO publicado: os dois geradores ja abortam sem gravar quando a soma
       # dos dias nao reproduz o mes, mas eles conferem os acumuladores CRUS, em memoria. Aqui se
