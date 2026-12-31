@@ -48,6 +48,10 @@ jobs:
         timeout-minutes: 2
         run: node scripts/downloads-inversores/ensaio.js
 
+      - name: Ensaio · resumo ao WeCom (sem rede)
+        timeout-minutes: 1
+        run: node scripts/ensaio-inversores-resumo-wecom.js
+
       - name: Confere se as fontes mudaram desde a última geração
         id: confere
         timeout-minutes: 3
@@ -88,3 +92,12 @@ jobs:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           ACEITA_ENCOLHIMENTO: ${{ inputs.aceita_encolhimento }}
         run: node scripts/downloads-inversores-blobs.js envia "$RUNNER_TEMP/dlinv/saida" "$RUNNER_TEMP/dlinv/fontes"
+
+      # inversores-resumo-wecom (31/12/2026): só cartões e gráficos, PT e EN, no horário do Relatório Diário (18:30) e a cada mudança dos dados.
+      # Depois do envio: se falhar, os arquivos do Downloads já estão no ar. Põe na fila; quem manda ao grupo é o servidor.
+      - name: Resumo ao WeCom (põe na fila quando é hora)
+        timeout-minutes: 2
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: node scripts/inversores-resumo-wecom.js

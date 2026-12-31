@@ -131,6 +131,10 @@ jobs:
       - name: Ensaio · Downloads de inversores, conferencia e envio (sem rede)
         if: always()
         run: node scripts/downloads-inversores/ensaio.js
+      # inversores-resumo-wecom (31/12/2026): a hora, a espera, o corte do HTML e a fila do resumo ao WeCom, sem rede.
+      - name: Resumo de inversores ao WeCom
+        if: always()
+        run: node scripts/ensaio-inversores-resumo-wecom.js
 
       # O SCADA do comparativo vira energia pelo trapezio entre amostras, e a meia hora so sai completa (10/10/2026).
       - name: Ensaio · o SCADA do comparativo pelo trapezio
