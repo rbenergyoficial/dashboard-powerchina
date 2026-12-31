@@ -210,20 +210,31 @@ def eventos(cv, REL):
 
 B36 = '0123456789abcdefghijklmnopqrstuvwxyz'
 def par(v): return '..' if v is None else B36[max(0, min(1295, round(v))) // 36] + B36[max(0, min(1295, round(v))) % 36]
+OPERA = (0, 33280, 33024, 37120)                             # rodando, em despacho, com redução e com alarme: ligado à rede, vale 0
+def mudancas(h0, L, junta=False):
+    """[[posição de 5 min no dia, código], ...], só quando muda. 65534 e 65535 são leitura inválida: fica o anterior"""
+    o = []
+    for i, c in L or []:
+        if c is None or c in (65534, 65535): continue
+        c = 0 if junta and c in OPERA else c
+        if not o or o[-1][1] != c: o.append([h0 // 5 + i, c])
+    return o
 def inversores():
-    """curva de cada inversor no dia, do registrador do fabricante: potência média de 10 em 10 min (kW) e temperatura de 30 em 30 min (°C), das 05:00 às 18:50"""
-    ip = {}; it = {}; il = {}; cv = []
+    """curva de cada inversor no dia, do registrador do fabricante: potência média de 10 em 10 min (kW) e temperatura de 30 em 30 min (°C), das 05:00 às 18:50.
+    Também o estado (ies, por inversor) e o código de falha (ifa, só de quem teve), nas mudanças"""
+    ip = {}; it = {}; il = {}; ie = {}; fl = {}; cv = []
     for f in sorted(x for x in os.listdir(ENT) if x.startswith('sg_curva_')):
-        j = le(f); k = j['usina'] + '.' + j['ts'][2:]; g = {}
+        j = le(f); k = j['usina'] + '.' + j['ts'][2:]; g = {}; st = {}
         for l in (x for x in j['serie'] if x['d'] == DIA):
             h0 = int(l['h0'][:2]) * 60 + int(l['h0'][3:]); n = int(l['inv'][3:]); q = lambda s, m: l[s][(m - h0) // 5] if h0 <= m < h0 + 5 * len(l[s]) else None
             md = lambda a: (lambda y: sum(y) / len(y) if y else None)([z for z in a if z is not None])
             P = [md([q('p', m), q('p', m + 5)]) for m in range(300, 1140, 10)]
             g[n] = (''.join(par(None if v is None else v / 10) for v in P), ''.join(par(None if q('t', m) is None else q('t', m) / 10) for m in range(300, 1140, 30)), [1 if q('lim', m) else 0 for m in range(300, 1140, 10)])
-            cv.append((j['usina'], j['ts'], n, h0, l.get('fa') or []))
+            cv.append((j['usina'], j['ts'], n, h0, l.get('fa') or [])); st[n] = mudancas(h0, l.get('st'), True); fa = mudancas(h0, l.get('fa'))
+            if any(c for _, c in fa): fl.setdefault(k, {})[str(n)] = fa
         if not g: continue
-        N = max(g); ip[k] = [g[n][0] if n in g else '' for n in range(1, N + 1)]; it[k] = [g[n][1] if n in g else '' for n in range(1, N + 1)]; il[k] = [sum(x[2][i] for x in g.values()) for i in range(84)]
-    return ip, it, il, cv
+        N = max(g); ip[k] = [g[n][0] if n in g else '' for n in range(1, N + 1)]; it[k] = [g[n][1] if n in g else '' for n in range(1, N + 1)]; il[k] = [sum(x[2][i] for x in g.values()) for i in range(84)]; ie[k] = [st.get(n) or None for n in range(1, N + 1)]
+    return ip, it, il, ie, fl, cv
 
 num = lambda x: None if x in ('', 'NAN', 'NaN', 'INF', '-INF') else float(x)
 def arred(v, c): return None if v is None else (int(round(v)) if c == 0 else round(v, c))
@@ -304,7 +315,7 @@ def main():
     P = posicoes(le('supervisorio_posicoes.json')); P['ate'] = DIA; o_modo(P)
     pos = {k.replace('SE_MRT.', '').replace('[', '').replace(']', ''): [v[1], v[0][:16]] for k, v in P['se'].items() if not re.match(r'SE_MRT\.(BC|BR|FH)\d\.', k)}
     REL = releituras(); o = {'sup': DIA, 's': S, 'inv': inv, 'irr': irr, 'est': est, 'pos': pos, 'rel': REL}
-    o['ip'], o['it'], o['il'], cv = inversores(); o['evt'], o['evtot'], o['evrot'] = eventos(cv, REL)
+    o['ip'], o['it'], o['il'], o['ies'], o['ifa'], cv = inversores(); o['evt'], o['evtot'], o['evrot'] = eventos(cv, REL)
     for k in [k for k in S if re.match(r'M\d\.\d\.T2$', k)]:      # enrolamento mais de 40 °C acima do óleo não é leitura (os sensores bons ficam até 30 °C)
         S[k] = [x if x is not None and y is not None and x - y <= 40 else None for x, y in zip(S[k], S[k[:-1] + '1'])]
     cha = {}                                                 # chaves do eletrocentro: 'ATUADO' é a posição fechada (conferido com as fotos das telas)
