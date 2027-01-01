@@ -737,6 +737,9 @@ async function produto() {
      que escolhesse o mes tirado da comparacao "passaria" e pintaria o job de vermelho todo dia 1. */
   const prox = (m) => { const d = new Date(Date.parse(m + '-01T00:00:00Z')); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 7); };
   if ((E.mes || {}).mes) { const Ev = clone(E); Ev.mes = Object.assign({}, Ev.mes, { mes: prox(E.mes.mes) }); suite(Ev, B, lib, 'virada'); }
+  /* e no estado em que TODOS os dias da lista ja sairam da janela (PROMOVER ensaio-ref-janela): chega sozinho, com o calendario */
+  { const dl = new Set((E.ref_conjunto_pela_soma || []).map((x) => String(x.ts).slice(0, 10)));
+    const Ej = clone(E); Ej.serie_diaria = (Ej.serie_diaria || []).filter((d) => !dl.has(d.dia)); suite(Ej, B, lib, 'janela'); }
 }
 function suite(E, B, lib, rot) {
   const r = julgaProduto(E, B, lib);
@@ -750,11 +753,18 @@ function suite(E, B, lib, rot) {
      "passariam" e o ensaio reprovaria um estado legitimo. A base tem de estar LIMPA: plantio que reprova sobre base suja nao
      prova nada. */
   const E0 = clone(E), B0 = clone(B);
-  if (!(E0.ref_conjunto_pela_soma || []).length) {
+  /* O dia da lista que esta nas DUAS series por dia. A serie do executivo guarda 90 dias: em 31/12/2026 o 01/10, primeiro da
+     lista, saiu dela, o plantio do dia ficou sem onde plantar, "passou" e pintou o job de vermelho (PROMOVER ensaio-ref-janela).
+     Sem nenhum dia da lista na janela, vale o patamar sintetico, como na lista vazia. */
+  const diaNasDuas = (e2, b2) => (e2.ref_conjunto_pela_soma || []).map((x) => String(x.ts).slice(0, 10)).find((dia) =>
+    (e2.serie_diaria || []).some((d) => d.dia === dia && d.cortado_mwh != null)
+    && (b2.serie_dia || []).some((d) => d.fonte === 'solar' && d.dia === dia && d.nosso_cortado_gwh != null));
+  const sintetico = !diaNasDuas(E0, B0);
+  if (sintetico) {
     const bDias = new Set((B0.serie_dia || []).filter((d) => d.fonte === 'solar' && d.nosso_cortado_gwh != null).map((d) => d.dia));
     const d = (E0.serie_diaria || []).filter((x) => x.cortado_mwh != null && bDias.has(x.dia)).map((x) => x.dia).sort().pop();
     if (d) {
-      E0.ref_conjunto_pela_soma = [{ ts: d + ' 12:00', gref_publicado: 10, disp_publicada: 5, ger: 20, soma_usinas: 100 }];
+      E0.ref_conjunto_pela_soma = (E0.ref_conjunto_pela_soma || []).concat([{ ts: d + ' 12:00', gref_publicado: 10, disp_publicada: 5, ger: 20, soma_usinas: 100 }]);
       (E0.serie_diaria || []).forEach((x) => { if (x.dia === d) x.ref_pela_soma = (x.ref_pela_soma || 0) + 1; });
     }
   }
@@ -763,9 +773,9 @@ function suite(E, B, lib, rot) {
   tsE0.forEach((ts) => { const dia = ts.slice(0, 10), x = (E0.serie_diaria || []).find((y) => y.dia === dia),
     b = (B0.serie_dia || []).find((y) => y.fonte === 'solar' && y.dia === dia); if (x && b && x.cortado_mwh != null) b.nosso_cortado_gwh = Math.round(x.cortado_mwh / 10) / 100; });
   const r0 = julgaProduto(E0, B0, lib);
-  if (!tsE0.length) f.push(rot + ': sem dia comum as duas series para montar a base dos plantios');
+  if (!diaNasDuas(E0, B0)) f.push(rot + ': sem dia comum as duas series para montar a base dos plantios');
   if (r0.erros.length) f.push(rot + ': a base dos plantios nao esta limpa (' + r0.erros[0] + ')');
-  console.log('   ' + rot + ' · base dos plantios: ' + ((E.ref_conjunto_pela_soma || []).length ? 'a lista real' : 'patamar sintetico em ' + (tsE0[0] || '—'))
+  console.log('   ' + rot + ' · base dos plantios: ' + (!sintetico ? 'a lista real' : 'patamar sintetico em ' + (tsE0.slice(-1)[0] || '—'))
     + ', ' + (r0.erros.length ? 'SUJA' : 'limpa'));
   // o mes do plantio mensal e um que a comparacao da base JULGOU (nunca o tirado por safra): o ultimo comparado
   const mesJulgado = (r0.mesesComparados || []).slice(-1)[0];
@@ -790,7 +800,7 @@ function suite(E, B, lib, rot) {
       b2.ref_conjunto_pela_soma_aplicada = []; b2.ref_conjunto_pela_soma_sem_defeito = []; }],
     ['o benchmark sem a troca no dia', (e2, b2) => { b2.ref_conjunto_pela_soma_aplicada = (e2.ref_conjunto_pela_soma || []).map((x) => String(x.ts));
       b2.ref_conjunto_pela_soma_lida = b2.ref_conjunto_pela_soma_aplicada.slice(); b2.ref_conjunto_pela_soma_sem_defeito = [];
-      const dia = String(b2.ref_conjunto_pela_soma_lida[0] || '').slice(0, 10);
+      const dia = diaNasDuas(e2, b2);
       const x = (e2.serie_diaria || []).find((d) => d.dia === dia), b = (b2.serie_dia || []).find((d) => d.fonte === 'solar' && d.dia === dia);
       if (x && b) b.nosso_cortado_gwh = Math.round((x.cortado_mwh / 1000 - 0.03609) * 100) / 100; }],
     ['o benchmark fora do executivo num mes fechado', (e2, b2) => { b2.ref_conjunto_pela_soma_aplicada = (e2.ref_conjunto_pela_soma || []).map((x) => String(x.ts));
