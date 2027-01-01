@@ -21,6 +21,8 @@
  *   --produto  (depois de gerar, no executivo.yml) sobre o perfil_dia e o executivo publicados (ou LOCAL_OUT, como o gerador grava):
  *              · a marca (`med_fonte`, `med_dias`) e o `med_mw` em toda linha;
  *              · SEGUNDA ROTA no medidor: D-2 (relido na rodada) e D-4 (REAPROVEITADO do perfil anterior) recontados aqui do arquivo de
+ *                (dia que o way2_daily da como incompleto — a Way2 parou em 30/12/2026 — segue comparado valor a valor, sem o minimo de
+ *                meias horas, e entra junto o dia completo mais proximo: D-3, ou de D-5 a D-14; sem dia reaproveitado completo, reprova)
  *                5 min, linha a linha, so a comparacao numerica contada; `med_dias.meias` = a recontagem; os dias que o operador nao
  *                publicou com `ent_mw` = `med_mw`;
  *              · o CORTE fica do operador: o `ent_mw` das linhas do operador e a verificada dele (o arquivo mensal, r2), nunca o medidor;
@@ -268,7 +270,7 @@ async function produto(nome) {
 }
 
 /* ═════════════════════════════ --produto ═════════════════════════════ */
-function julgaPerfil(P, hists, ons) {
+function julgaPerfil(P, hists, ons, parciais = new Set()) {
   const f = [];
   if (P.med_fonte !== 'medidor_5min' || !P.med_dias) { f.push('perfil sem a marca med_fonte/med_dias'); return { f, n: 0 }; }
   const semCampo = P.perfil.filter((x) => !('med_mw' in x)).length;
@@ -290,7 +292,7 @@ function julgaPerfil(P, hists, ons) {
       if (todas) cheias++; }
     const md = P.med_dias[dia] || {};
     if (md.meias !== cheias) f.push('med_dias ' + dia + ': publicado ' + md.meias + ' meias horas, recontadas ' + cheias);
-    if (cheias < 40 || nDia < 40 * ENTS.length) f.push('o medidor de ' + dia + ' recontado tem so ' + cheias + ' meias horas inteiras (' + nDia + ' valores): formato do arquivo mudou?');
+    if (!parciais.has(dia) && (cheias < 40 || nDia < 40 * ENTS.length)) f.push('o medidor de ' + dia + ' recontado tem so ' + cheias + ' meias horas inteiras (' + nDia + ' valores): formato do arquivo mudou?');
   }
   // o dia so do medidor (o operador nao publicou): ent_mw = med_mw
   for (const x of P.perfil) if (x.fonte === 'way2' && x.ent_mw !== x.med_mw) { f.push('dia so do medidor ' + x.dia + ' ' + x.h + 'h ' + x.ufv + ': ent_mw ' + x.ent_mw + ' x med_mw ' + x.med_mw); break; }
@@ -327,18 +329,33 @@ function julgaIrr(E, R) {
   for (const x of E.serie || []) if (!cmp(x.irr_media, R.mes(x.mes, 'Complexo'), 'serie irr_media ' + x.mes) && f.length > 14) break;
   return { f, n };
 }
+/* os dias da segunda rota: D-2 e D-4; o incompleto fica (sem minimo) e chama o completo mais proximo da mesma especie. So o dia com
+   `completo: false` no way2_daily e parcial: dia ausente de la segue com o minimo, e reprova */
+function escolheDias(hoje, med, porDia) {
+  const lido = (d) => !!med[d] && med[d].lido === 1, parcial = (d) => (porDia.get(d) || {}).completo === false;
+  const dias = [], parciais = new Set(), pega1 = (ks) => { for (const k of ks) { const d = diaMais(hoje, -k); if (!lido(d)) continue;
+    if (!parcial(d)) { dias.push(d); return d; } if (k === ks[0]) { dias.push(d); parciais.add(d); } } return null; };
+  const relido = pega1([2, 3]), reaproveitado = pega1([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  return { dias, parciais, relido, reaproveitado };
+}
 async function prod() {
   const P = await produto('perfil_dia.json'), E = await produto('executivo.json');
   const geradoP = P.gerado_em, geradoE = E.gerado_em;
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   // D-2 e RELIDO na rodada; D-4 e o primeiro dia REAPROVEITADO do perfil publicado anterior (o modo normal da acumulacao). Os dois ainda
   // estao na copia em disco do job (lib-le-blob): 304 sem corpo
-  const dias = [diaMais(hoje, -2), diaMais(hoje, -4)].filter((d) => P.med_dias && P.med_dias[d] && P.med_dias[d].lido === 1);
+  // o dia incompleto e dito pelo ARQUIVADOR (way2_daily: menos de 280 das 288 leituras), nunca pelo perfil que esta sendo julgado
+  const W = (await pega('way2_daily.json')).j, porDia = new Map(W.dias.map((x) => [x.dia, x]));
+  const { dias, parciais, relido, reaproveitado } = escolheDias(hoje, P.med_dias || {}, porDia);
+  if (parciais.size) declara.push('medicao incompleta em ' + [...parciais].join(', ') + ' (way2_daily): comparado valor a valor, sem o minimo de meias horas');
+  if (!relido) declara.push('D-2 e D-3 incompletos: nenhum dia relido na rodada com o dia inteiro');
+  ok(!!reaproveitado, 'nenhum dia reaproveitado completo entre D-4 e D-14 para a segunda rota');
   const hists = [];
   for (const d of dias) { const x = await pega('hist/way2_' + d + '.json'); if (!x) { declara.push('sem o arquivo do medidor de ' + d); continue; }
     if (x.mod && geradoP && x.mod > geradoP) declara.push('o arquivo do medidor de ' + d + ' foi regravado depois do perfil (' + x.mod + ')');
     hists.push([d, x.j]); }
-  ok(hists.length === 2, 'a segunda rota precisa de D-2 (relido) e D-4 (reaproveitado): julgou ' + hists.map((h) => h[0]).join(', '));
+  const inteiros = hists.filter((h) => !parciais.has(h[0])).length;
+  ok(inteiros === (relido ? 1 : 0) + 1, 'a segunda rota precisa de um dia relido e um reaproveitado, completos: julgou ' + hists.map((h) => h[0]).join(', '));
   // a verificada do operador, por usina e meia hora, do arquivo mensal dos dias julgados (e de todo o perfil)
   const ons = new Map(); let onsMod = null;
   for (const m of [...new Set(P.perfil.map((x) => x.dia.slice(0, 7)))]) {
@@ -347,9 +364,9 @@ async function prod() {
       if (r.gv == null || String(r.gv).trim() === '') continue;   // celula vazia do operador e AUSENTE, nao zero
       const v = parseFloat(String(r.gv).replace(',', '.')); if (isFinite(v)) ons.set(d + '|' + h + '|' + String(r.u).replace('CEFMT', 'M'), v); }
   }
-  const J = julgaPerfil(P, hists, ons);
+  const J = julgaPerfil(P, hists, ons, parciais);
   J.f.forEach((x) => falhas.push('perfil: ' + x));
-  ok(J.n >= 480 * hists.length, 'perfil: so ' + J.n + ' linhas julgadas na segunda rota');
+  ok(J.n >= 480 * inteiros && J.n > 0, 'perfil: so ' + J.n + ' linhas julgadas na segunda rota');
   if (J.difOns) { if (onsMod && geradoP && onsMod > geradoP) declara.push('verificada: ' + J.difOns + ' de ' + J.nOns + ' linhas divergem e o arquivo do operador foi regravado depois do perfil — nao julgado (' + J.exOns + ')');
     else falhas.push('o ent_mw (a verificada do operador, termo do corte) diverge do arquivo do operador em ' + J.difOns + ' de ' + J.nOns + ' linhas: ' + J.exOns); }
   ok(J.nOns > 0, 'nenhuma linha do operador julgada contra a verificada');
@@ -366,12 +383,16 @@ async function prod() {
     const pl = [];
     { const Q = copia(P), ix = new Map(Q.perfil.map((x) => [x.dia + '|' + x.h + '|' + x.ufv, x])); let m = 0;
       for (const x of Q.perfil) { const y = ix.get(x.dia + '|' + (x.h + 0.5) + '|' + x.ufv); if (y && x.med_mw !== y.med_mw) { x.med_mw = y.med_mw; m++; } }
-      pl.push(['o medidor deslocado uma meia hora', m, julgaPerfil(Q, hists, ons).f.length > 0]); }
+      pl.push(['o medidor deslocado uma meia hora', m, julgaPerfil(Q, hists, ons, parciais).f.length > 0]); }
     { const Q = copia(P); let m = 0; for (const x of Q.perfil) if (!x.fonte && x.ent_mw != null && x.med_mw !== x.ent_mw) { x.med_mw = x.ent_mw; m++; }
-      pl.push(['a verificada do operador no lugar do medidor', m, julgaPerfil(Q, hists, ons).f.length > 0]); }
+      pl.push(['a verificada do operador no lugar do medidor', m, julgaPerfil(Q, hists, ons, parciais).f.length > 0]); }
     { const Q = copia(P); let m = 0; for (const x of Q.perfil) if (!x.fonte && x.med_mw != null && x.med_mw !== x.ent_mw) { x.ent_mw = x.med_mw; m++; }
-      const j = julgaPerfil(Q, hists, ons); pl.push(['o medidor no lugar da verificada (o corte trocado)', m, j.difOns > 0]); }
-    { const Q = copia(P); delete Q.med_fonte; pl.push(['o perfil sem a marca', 1, julgaPerfil(Q, hists, ons).f.length > 0]); }
+      const j = julgaPerfil(Q, hists, ons, parciais); pl.push(['o medidor no lugar da verificada (o corte trocado)', m, j.difOns > 0]); }
+    if (reaproveitado) { // o dia que o way2_daily da como inteiro, vazio dos dois lados: nada diverge, e o minimo de meias horas tem de pegar
+      const Q = copia(P); let m = 0; for (const x of Q.perfil) if (x.dia === reaproveitado && x.med_mw != null) { x.med_mw = null; if (x.fonte === 'way2') x.ent_mw = null; m++; }
+      Q.med_dias[reaproveitado].meias = 0; const H = hists.map(([d, h]) => [d, d === reaproveitado ? { dados: [] } : h]);
+      pl.push(['o dia inteiro vazio dos dois lados', m, julgaPerfil(Q, H, ons, parciais).f.some((x) => x.startsWith('o medidor de ' + reaproveitado + ' recontado tem so 0'))]); }
+    { const Q = copia(P); delete Q.med_fonte; pl.push(['o perfil sem a marca', 1, julgaPerfil(Q, hists, ons, parciais).f.length > 0]); }
     { const F = copia(E); let m = 0; for (const x of F.serie_dia_ufv) if (x.irr != null) { x.irr = r2(x.irr + 10); m++; }
       pl.push(['a irradiancia de outra fonte (10 W/m2 acima)', m, julgaIrr(F, R).f.length > 0]); }
     { const F = copia(E); delete F.irr_fonte; pl.push(['o executivo sem a marca da irradiancia', 1, julgaIrr(F, R).f.length > 0]); }

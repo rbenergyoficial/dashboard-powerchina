@@ -1,14 +1,15 @@
 // Ensaio do custos.json ANTES de subir (lote malha-custos, 09/11/2026). Uso: node scripts/ensaio-custos.js <custos.json>
 // 🔴 O que esta sendo provado: o arquivo que a aba Custos mostra fecha as próprias contas — o gasto do mês é a soma dos dias,
 // cada dia é a soma dos serviços, a previsão não fica abaixo do gasto, o imposto e a meta diária batem, e o aviso de meta
-// aparece exatamente quando a previsão com imposto passa da meta. Quatro plantios (cópias adulteradas do mesmo arquivo) reprovam.
+// aparece exatamente quando a previsão com imposto passa da meta. Quatro plantios (cópias adulteradas do mesmo arquivo) reprovam,
+// cada um pela regra dele. No começo do mês a fatura ainda não trouxe dia nenhum (`por_dia` vazio): o plantio do dia põe um dia fictício.
 'use strict';
 const fs = require('fs');
 const { META_MENSAL, IMPOSTO, LOTES } = require('./gen-custos');
 
 function confere(j, dizer) {
-  let mau = 0;
-  const ok = (c, m) => { if (!c) { mau++; if (dizer) console.log('  [X] ' + m); } else if (dizer) console.log('  ok  ' + m); };
+  const mau = [];
+  const ok = (c, m) => { if (!c) { mau.push(m); if (dizer) console.log('  [X] ' + m); } else if (dizer) console.log('  ok  ' + m); };
   const perto = (a, b, tol) => Math.abs(a - b) <= (tol || 0.06);
   try {
     ok(j.meta.mensal === META_MENSAL && perto(j.meta.diaria, META_MENSAL / j.mes.dias, 0.01), `meta ${j.meta.mensal}/mês e ${j.meta.diaria}/dia`);
@@ -31,17 +32,17 @@ function confere(j, dizer) {
 const arq = process.argv[2];
 const j = JSON.parse(fs.readFileSync(arq, 'utf8'));
 console.log('ensaio do custos.json');
-const mau = confere(j, true);
+const mau = confere(j, true).length;
 const copia = () => JSON.parse(JSON.stringify(j));
 const PLANTIOS = {
-  'gasto que não é a soma dos dias': (x) => { x.mes.gasto += 10; },
-  'dia que não é a soma dos serviços': (x) => { if (x.por_dia[0]) x.por_dia[0].total += 5; },
-  'aviso de meta trocado': (x) => { x.avisos = x.avisos.some((a) => a.tipo === 'meta') ? x.avisos.filter((a) => a.tipo !== 'meta') : x.avisos.concat([{ tipo: 'meta' }]); },
-  'previsão abaixo do gasto': (x) => { x.mes.previsao = x.mes.gasto - 5; x.mes.previsao_com_imposto = x.mes.previsao * (1 + IMPOSTO); }
+  'gasto que não é a soma dos dias': [/^gasto do mês/, (x) => { x.mes.gasto += 10; }],
+  'dia que não é a soma dos serviços': [/^cada dia/, (x) => { if (!x.por_dia.length) x.por_dia.push({ dia: x.mes.inicio, total: 0, servicos: {} }); x.por_dia[0].total += 5; }],
+  'aviso de meta trocado': [/^aviso de meta/, (x) => { x.avisos = x.avisos.some((a) => a.tipo === 'meta') ? x.avisos.filter((a) => a.tipo !== 'meta') : x.avisos.concat([{ tipo: 'meta' }]); }],
+  'previsão abaixo do gasto': [/^previsão não fica/, (x) => { x.mes.previsao = x.mes.gasto - 5; x.mes.previsao_com_imposto = x.mes.previsao * (1 + IMPOSTO); }]
 };
 let furou = 0;
-for (const [nome, f] of Object.entries(PLANTIOS)) {
-  const x = copia(); f(x); const n = confere(x, false);
+for (const [nome, [regra, f]] of Object.entries(PLANTIOS)) {
+  const x = copia(); f(x); const n = confere(x, false).some((m) => regra.test(m));
   console.log((n ? '  ok  ' : '  [X] ') + 'plantio "' + nome + '" ' + (n ? 'reprova' : 'PASSOU — o ensaio não o vê'));
   if (!n) furou++;
 }
