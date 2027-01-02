@@ -36,15 +36,15 @@ const completo = (x) => !!x && BANCOS.concat('alarmes').every((k) => x[k]);
 /* o dia mais novo com tudo gravado e com os inversores já lidos */
 function escolhe(D, diasInv, hoje) { return Object.keys(D).filter((d) => d < hoje && completo(D[d]) && diasInv.includes(d)).sort().pop() || null; }
 
-/* falta publicar? Dia mais novo que o do ar: sim. O mesmo dia: só se foi gravado sem o estado dos inversores. Mais velho: nunca */
-const falta = (ja, dia) => !ja || !(ja.sup >= dia) || (ja.sup === dia && !ja.ies);
+/* falta publicar? Dia mais novo que o do ar: sim. O mesmo dia: só se foi gravado sem o estado dos inversores ou com regras de alarme antigas (rg). Mais velho: nunca */
+const REGRA = 2, falta = (ja, dia) => !ja || !(ja.sup >= dia) || (ja.sup === dia && (!ja.ies || ja.rg !== REGRA));
 /* inversores sem nenhum estado no dia. Não impede a publicação: sem ele, a tela segue pela potência */
 const semEstado = (o) => Object.values(o.ies || {}).reduce((a, L) => a + L.filter((x) => !x || !x.length).length, 0);
 
 /* o resultado só é publicado se estiver inteiro. Devolve a lista de falhas. */
 function confere(o, dia) {
   const f = [], ok = (c, m) => { if (!c) f.push(m); }, tem = (v) => Array.isArray(v) && v.some((x) => x != null), S = o.s || {};
-  ok(o.sup === dia, 'dia trocado: ' + o.sup); ok(Object.keys(S).length > 700, 'séries: ' + Object.keys(S).length);
+  ok(o.sup === dia, 'dia trocado: ' + o.sup); ok(o.rg === REGRA, 'versão das regras: ' + o.rg); ok(Object.keys(S).length > 700, 'séries: ' + Object.keys(S).length);
   ok(Object.keys(o.inv || {}).length === 1155, 'inversores: ' + Object.keys(o.inv || {}).length); ok(Object.keys(o.ip || {}).length === 56, 'eletrocentros com curva: ' + Object.keys(o.ip || {}).length);
   ok(Object.keys(o.ip || {}).every((k) => ((o.ies || {})[k] || []).length === o.ip[k].length) && !!o.ifa, 'estado dos inversores fora do lugar');
   ok(Object.keys(o.pos || {}).length > 200, 'posições: ' + Object.keys(o.pos || {}).length); ok(Object.keys(o.cha || {}).length === 56, 'chaves de eletrocentro: ' + Object.keys(o.cha || {}).length);
@@ -88,5 +88,5 @@ async function main() {
     console.log(c && !process.env.LOCAL_OUT_DIR ? 'publicado' : 'ensaio', n, Math.round(z.length / 1024), 'KB');
   }
 }
-module.exports = { porDia, completo, escolhe, falta, semEstado, confere, BANCOS, FIXAS };
+module.exports = { REGRA, porDia, completo, escolhe, falta, semEstado, confere, BANCOS, FIXAS };
 if (require.main === module) main().catch((e) => { console.error('ERRO: ' + e.message); process.exit(1); });

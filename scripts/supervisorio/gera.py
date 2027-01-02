@@ -9,6 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 ENT, DIA, SAI = (sys.argv + ['', '', ''])[1:4]
 le = lambda n: json.load(open(os.path.join(ENT, n), encoding='utf-8'))
 MAPA = le('supervisorio_base.json') if ENT else {}; N = MAPA.get('controlador', {})
+REGRA = 2                                                    # versão das regras de alarme; a mesma do gen-supervisorio.js
 PASSO = 10                                                   # minutos da grade do supervisório
 usina = lambda n: 'M1' if int(n) == 10 else 'M%d' % int(n)   # MRT10 = Mauriti 1
 seg = lambda h: int(h[:2]) * 3600 + int(h[3:5]) * 60 + int(h[6:8])
@@ -83,12 +84,13 @@ def subestacao(_):
     return o
 def roda(n): return subestacao(0) if n == 0 else usina_ts(n)
 
+FORA_REL = re.compile(r'STATUS DJ|CHAVE ATERRAMENTO|COMUNICAÇÃO LOGGER|EMU200A|COMANDO|^MRT\d\d TS\d PID|DISSIPADOR')
 def releituras():
     """o supervisório voltou e releu os estados: num só minuto mudam sinais de metade ou mais dos 56 eletrocentros. [início, fim, minuto] em segundos"""
     H = collections.defaultdict(set); o = []
     for x in linhas():
         h = x['InTime']
-        if h[:10] != DIA or '.TCU' in x['Area'] or x['ConditionActive'] == '0': continue
+        if h[:10] != DIA or '.TCU' in x['Area'] or x['ConditionActive'] == '0' or FORA_REL.search(x['Message']): continue
         c = classe(x['Area'], x['Message'], x['FormattedValue'])
         if c and c[1]: H[seg(h[11:]) // 60].add((c[1], c[2]))
     for m in sorted(H):
@@ -103,38 +105,67 @@ def o_modo(P):
     for d in sorted(f[7:17] for f in os.listdir(ENT) if re.match(r'alarms_\d{4}-\d\d-\d\d\.csv\.gz$', f)):
         L = [l.split(';') for l in gzip.open(os.path.join(ENT, 'alarms_%s.csv.gz' % d)).read().decode('utf-8-sig').splitlines() if '.' + N['modo'] + ';' in l]
         if L and P.get('modo', ['', None])[0] <= max(L, key=lambda p: p[0])[0] and d <= DIA: x = max(L, key=lambda p: p[0]); P['modo'] = [x[0], x[17].split(' - ')[-1].strip()]
+LUGQ = re.compile(r'MRT(\d\d)\.TS(\d)\.Q[FS][AB]')         # disjuntor de baixa tensão com o nome de outro eletrocentro: vale o lugar do sinal
+def nome_se(x):
+    """área e mensagem de um sinal da subestação. Seccionadora de cubículo e chave de terra de filtro pela origem: no cadastro, seis delas têm o nome ou o lugar de outra"""
+    o = re.match(r'SE_MRT\.(?:CUB(\d+)_(\d)\.SEC([12]?)|(FH\d)\.SEC2)\.', x.get('FullAlarmSourceName') or '')
+    if o and x['Message'].endswith('ESTADO'):
+        if o[4]: return 'SE_MRT.[%s]|SEC2 - ESTADO' % o[4]
+        if o[1] != '2': return 'SE_MRT.[CUB%s-%s]|CUB%s_%s- SC%s - ESTADO' % (o[1], o[2], o[1], o[2], o[3] or 1)
+    return x['Area'].replace('GRL.', '') + '|' + x['Message']
+def quando(x):
+    """hora em que o sinal chegou ao valor do registro: a da volta, quando o registro é da volta"""
+    a, b = x['InTime'], x['OutTime']; return b if x['ConditionActive'] == '0' and b[:10] > '2000' and b > a else a
 def posicoes(P):
     """última posição de cada disjuntor e chave: o que já se sabia mais os registros dos dias desde então (em geral, só o próprio dia)"""
     dias = sorted(f[7:17] for f in os.listdir(ENT) if re.match(r'alarms_\d{4}-\d\d-\d\d\.csv\.gz$', f))
     for x in (x for d in dias if P['ate'] < d <= DIA or d == DIA for x in linhas(d)):
-        a, m, t = x['Area'], x['Message'], x['InTime']
+        a, m, t = x['Area'], x['Message'], quando(x)
         if t[:10] > DIA: continue
         if 'SE_MRT' in a and re.search(r'ESTADO$|VENTILA|MCB VF|LOCAL|REMOTO|AUTOM|HABIL|PORT[ÃA]O|G[ÁA]S|TRANSFER', m):
-            k = a.replace('GRL.', '') + '|' + m; d = P['se']
-        elif 'UFV' in a and '.INV' not in a and 'NCU' not in a and re.match(r'MRT\d\d TS\d STATUS (SEC \d|DJ|QFA|QFB|CHAVE ATERRAMENTO SEC \d)', m): k = m; d = P['uf']
+            k = nome_se(x); d = P['se']
+        elif 'UFV' in a and '.INV' not in a and 'NCU' not in a and re.match(r'MRT\d\d TS\d STATUS (SEC \d|DJ|QFA|QFB|CHAVE ATERRAMENTO SEC \d)', m): z = LUGQ.search(a); k = re.sub(r'^MRT\d\d TS\d', 'MRT%s TS%s' % (z[1], z[2]), m) if z else m; d = P['uf']
         else: continue
         if k not in d or t[:19] >= d[k][0]: d[k] = [t[:19], x['FormattedValue']]
     return P
 
+SEM_TS, SEM_COL = 'Eletrocentro sem comunicação', 'Coletor de dados do eletrocentro sem comunicação'
 def classe(a, m, v):
     """(setor, usina, equipamento, texto, gravidade) de um registro; None = rotina, fora da lista. Gravidade: 1 crítica, 2 alta, 3 média, 4 aviso"""
     if '.TCU' in a or re.search(r'(RODANDO|DISPATCH RUN|INICIANDO|EM ESPERA|EM ESPERA INICIAL|CONECTADO À REDE|INV\d+ ALARME)$', m) or 'MODO DE INJECAO' in m: return None
-    x = re.match(r'(?:MRT(\d\d)(?: TS(\d))? )?(.*)$', m); u = usina(x[1]) if x[1] and x[1] != '00' else ''; ts = 'TS' + x[2] if x[2] else ''; t = x[3]; n = (re.findall(r'\d+', t) or [''])[0]
+    x = re.match(r'(?:MRT(\d\d)[ .](?:TS(\d)[ .])?)?(.*)$', m); u = usina(x[1]) if x[1] and x[1] != '00' else ''; ts = 'TS' + x[2] if x[2] else ''; t = x[3]; v = str(v); z = LUGQ.search(a)
+    if z: u, ts = usina(z[1]), 'TS' + z[2]
+    z = re.search(r'MRT(\d\d)', a)
+    if not u and z and z[1] != '00': u = usina(z[1])
+    z = re.search(r'\bTS(\d)\b', t) or re.search(r'\.TS(\d)\b', a)
+    if u and not ts and z: ts = 'TS' + z[1]
+    n = (re.findall(r'\d+', t) or [''])[0]; ab = v.startswith('ABERT'); fe = v.startswith('FECH')
     r = lambda g, s, e, p: (s, u, e, g, p)
     if u:
         if 'DETECTOR DE FUMAÇA' in t: return r('Detector de fumaça, sala da RMU', 'UFV', ts, 2)
         if 'PMD ALARME FUMAÇA' in t: return r('Alarme de fumaça no painel', 'UFV', ts, 2)
         if 'TRIP GERAL' in t: return r('Relé do disjuntor: trip geral', 'UFV', ts, 2)
         if re.match(r'RL\d+ 5', t): return r('Relé do disjuntor: função %s atuada' % t.split(' ', 1)[1], 'UFV', ts, 2)
-        if 'PARADO POR FALHA' in t: return r('Inversor %s parado por falha' % n, 'UFV', ts, 3)
+        if 'PARADO POR FALHA' in t: return r('Inversor %s parado por falha' % n, 'UFV', ts, 2)
+        if 'STATUS DJ' in t: return r('Disjuntor %s.D %s' % (ts, 'aberto' if ab else 'fechado'), 'UFV', ts, 2 if ab else 4)
+        if 'CHAVE ATERRAMENTO' in t: return r('Chave de terra da SEC%s %s' % ((re.search(r'SEC (\d)', t) or ['', ''])[1], 'fechada' if fe else 'aberta'), 'UFV', ts, 2 if fe else 4)
+        if 'COMUNICAÇÃO LOGGER' in t: return r(SEM_TS, 'UFV', ts, 2)
+        if 'EMU200A COMUNICAÇÃO' in t: return r(SEM_COL, 'UFV', ts, 3)
+        z = re.match(r'(RMU VCB|QFA|QFB).*COMANDO (ABRIR|FECHAR)', t)
+        if z: return r('Comando de %s o disjuntor %s' % (z[2].lower(), ts + '.D' if z[1] == 'RMU VCB' else z[1]), 'UFV', ts, 4)
+        z = re.match(r'PID0?(\d).*(HARDWARE|SOBRETEMPERATURA)', t)
+        if z: return r('PID %s%s' % (z[1], ' em falha' if z[2] == 'HARDWARE' else ' com temperatura alta'), 'UFV', ts, 3)
+        if 'DISSIPADOR TRIP' in t: return r('Trip por temperatura do dissipador', 'UFV', ts, 2)
         if 'BOTÃO DE PARADA' in t: return r('Inversor %s: botão de parada' % n, 'UFV', ts, 3)
+        z = re.match(r'INV\.?(\d+) COMANDO (PARAR|PARTIR)', t)
+        if z: return r('Inversor %d: comando de %s' % (int(z[1]), z[2].lower()), 'UFV', ts, 4)
         if 'COMUNICAÇÃO ANEM' in t: return r('NCU %s: anemômetro sem comunicação' % n, 'UFV', ts, 3)
         if 'FALHA SPD' in t: return r('Protetor de surto %s em falha' % n[-1:], 'UFV', ts, 3)
         if 'TEMPERATURA TRAFO AUX' in t: return r('Temperatura do trafo auxiliar', 'UFV', ts, 3)
         if 'STATUS PORTA' in t: return r('Porta aberta: ' + ('sala de painéis' if 'SWITCH' in t else 'trafo auxiliar' if 'TRAFO' in t else 'sala da RMU'), 'UFV', ts, 4)
         if 'RMU CONTROLE' in t: return r('RMU em controle remoto', 'UFV', ts, 4)
-        if re.search(r'STATUS SEC \d', t): return r('Seccionadora %s %s' % (n, 'aberta' if str(v).startswith('ABERT') else 'fechada'), 'UFV', ts, 4)
-        if 'STATUS QF' in t: return r('Disjuntor %s %s' % (re.search(r'QF[AB]', t)[0], 'aberto' if str(v).startswith('ABERT') else 'fechado'), 'UFV', ts, 4)
+        if re.search(r'STATUS SEC \d', t): return r('Seccionadora %s %s' % (n, 'aberta' if ab else 'fechada'), 'UFV', ts, 3 if ab else 4)
+        if 'STATUS QF' in t: return r('Disjuntor %s %s' % (re.search(r'QF[AB]', t)[0], 'aberto' if ab else 'fechado'), 'UFV', ts, 2 if ab else 4)
         if 'MULTIMEDIDORES' in t: return r('Multimedidores sem comunicação', 'UFV', ts, 3)
         if 'GATEWAY' in t: return r('Gateway sem comunicação', 'UFV', ts, 3)
     if 'COMUNICAÇÃO PPC' in t: return ('PPC', '', 'PPC', 'Sem comunicação com o PPC', 2)
@@ -167,6 +198,24 @@ def classe(a, m, v):
     if 'DISPARO DISJUNTORES' in t: return g('Disparo dos disjuntores de saída', 3)
     if 'FALHA COMANDO' in t: return g('Falha no comando de abertura', 2)
     if 'END FAULT' in t or re.match(r'RELE', t): return g('Relé: ' + t.capitalize(), 2)
+    if 'INTRÍNSECAS' in t: return g('Proteção intrínseca ou diferencial atuada', 1)
+    if 'TRIP SEP' in t: return g('Desligamento pelo SEP', 1)
+    z = re.search(r'PROTEÇÃO ([A-Za-z0-9_]+) ATUADA', t)
+    if z: return g('Proteção %s atuada' % z[1], 2)
+    z = re.search(r'PICKUP ([A-Za-z0-9_]+)', t)
+    if z: return g('Proteção %s sensibilizada' % z[1], 3)
+    if 'SF6 ESTAGIO 2' in t: return g('Gás SF6 baixo, estágio 2', 2)
+    if 'FALTA CC ABERTURA' in t: return g('Falta de tensão no circuito de abertura', 2)
+    if 'INDEFINIDO' in t: return g('Posição indefinida', 3)
+    if 'BOBINA ANORMAL' in t: return g('Bobina do disjuntor: supervisão anormal', 3)
+    if 'CONTROLE ANORMAL' in t: return g('Circuito de controle anormal', 3)
+    if re.match(r'MCB .*ABERTO', t): return g('Minidisjuntor aberto', 3)
+    if 'BATERIA DESCARREGANDO' in t: return g('Retificador %s: bateria descarregando' % n, 2)
+    if 'SUBTENSAO CC' in t: return g('Retificador %s: subtensão CC' % n, 2)
+    if 'COMBUSTÍVEL' in t: return g('Nível baixo de combustível', 3)
+    if 'OPERAÇÃO EXCESSIVA' in t: return g('Operação excessiva do motor', 3)
+    if re.search(r'FALTA (TENS[ÃA]O|CC|VCC)|FALA VCC| 27 (BARRA|ENTRADA)', t): return g('Falta de tensão de alimentação', 3)
+    if re.search(r'FALHA INTERNA|FAL INT', t): return g('Falha interna do relé ou controlador', 3)
     if 'PORTA ABERTA' in t: return g('Porta do painel aberta', 4)
     if 'PORTÃO ABERTO' in t: return g('Portão aberto', 3)
     if 'MCB VF' in t: return g('Ventilação %s ligada' % re.search(r'VF(\d)', t)[1], 4)
@@ -180,7 +229,7 @@ FAM = [((532, 547), 'corrente invertida na entrada %d', 531), ((564, 579), 'corr
        ((106, 106), 'cabo de aterramento', 0), ((37, 37), 'temperatura alta', 0), ((1548, 1579), 'corrente reversa', 0)]
 def eventos(cv, REL):
     """tudo o que interessa ao operador no último dia gravado, uma linha por ocorrência: [início, fim, setor, usina, equipamento, texto, gravidade, origem]. Início negativo = já vinha ativo; a data vai na posição 8"""
-    E = {}; velho = {}; tc = {}; tot = 0; rot = collections.Counter()
+    E = {}; V = {}; velho = {}; tc = {}; tot = 0; rot = collections.Counter()
     for x in linhas():
         a = x['Area']; m = x['Message']; nome = x['FullAlarmSourceName']; h = x['InTime']; tot += 1
         if '.TCU' in a:
@@ -190,6 +239,7 @@ def eventos(cv, REL):
             continue
         c = classe(a, m, x['FormattedValue'])
         if not c: rot['Inversores' if '.INV' in a else 'Outros'] += 1; continue
+        if c[1] and x['ConditionActive'] == '0' and x['OutTime'][:10] == DIA and re.search(r'STATUS (DJ|SEC|QF|CHAVE)', m) and re.match('ABERT|FECH', str(x['FormattedValue'])): V[(nome, x['OutTime'])] = [seg(x['OutTime'][11:]), seg(x['OutTime'][11:]), *c, 0]
         if h[:10] != DIA:
             if x['ConditionActive'] != '0' and c[4] < 4: velho[nome] = (h, c)
             else: velho.pop(nome, None)
@@ -197,7 +247,10 @@ def eventos(cv, REL):
         if c[4] < 4 and m.endswith('NORMAL'): continue
         e = E.setdefault((nome, h, x['FormattedValue'] if m.endswith('ESTADO') else ''), [seg(h[11:]), None, *c, 0])
         if x['OutTime'][:10] == DIA and x['ConditionActive'] == '0': e[1] = seg(x['OutTime'][11:])
-    L = list(E.values())
+    for e in E.values():
+        if e[5] in (SEM_TS, SEM_COL) and e[1] is not None and e[1] - e[0] < 60: e[6] = 4
+        if e[1] is None and re.search(r'^Comando de (abrir|fechar)|: comando de ', e[5]): e[1] = e[0]
+    L = list(E.values()) + list(V.values())
     for h, c in velho.values(): L.append([-1, None, *c, 0, h[:16]])
     T = {'FALHA DE COMUNICAÇÃO': ('sem comunicação', 3), 'PARADA DE EMERGÊNCIA': ('em parada de emergência', 3), 'BLOQUEIO TEMPORÁRIO': ('com bloqueio temporário', 4)}
     for (u, ts, k, _), n in tc.items(): L.append([min(n.values()), min(n.values()), 'UFV', u, ts, ('%d rastreadores ' % len(n) if len(n) > 1 else 'Rastreador %d ' % int(list(n)[0])) + T[k][0], T[k][1], 0])
@@ -314,14 +367,14 @@ def main():
     est = {x['u']: {k: x.get(k) for k in ('poa', 'ghi', 'ta', 'ta_max', 'ta_min', 'ur', 'tm_max', 'ws', 'ws_max', 'wd', 'chuva', 's1', 's2', 'bat')} for x in le('estacao_dia.json')['serie'] if x['d'] == DIA}
     P = posicoes(le('supervisorio_posicoes.json')); P['ate'] = DIA; o_modo(P)
     pos = {k.replace('SE_MRT.', '').replace('[', '').replace(']', ''): [v[1], v[0][:16]] for k, v in P['se'].items() if not re.match(r'SE_MRT\.(BC|BR|FH)\d\.', k)}
-    REL = releituras(); o = {'sup': DIA, 's': S, 'inv': inv, 'irr': irr, 'est': est, 'pos': pos, 'rel': REL}
+    REL = releituras(); o = {'sup': DIA, 'rg': REGRA, 's': S, 'inv': inv, 'irr': irr, 'est': est, 'pos': pos, 'rel': REL}
     o['ip'], o['it'], o['il'], o['ies'], o['ifa'], cv = inversores(); o['evt'], o['evtot'], o['evrot'] = eventos(cv, REL)
     for k in [k for k in S if re.match(r'M\d\.\d\.T2$', k)]:      # enrolamento mais de 40 °C acima do óleo não é leitura (os sensores bons ficam até 30 °C)
         S[k] = [x if x is not None and y is not None and x - y <= 40 else None for x, y in zip(S[k], S[k[:-1] + '1'])]
     cha = {}                                                 # chaves do eletrocentro: 'ATUADO' é a posição fechada (conferido com as fotos das telas)
     for k, v in P['uf'].items():
         m = re.match(r'MRT(\d\d) TS(\d) STATUS (SEC \d|DJ|QFA|QFB)', k); t = re.match(r'MRT(\d\d) TS(\d) STATUS CHAVE ATERRAMENTO SEC (\d)', k); z = ['aberto' if v[1].startswith('ABERT') else 'fechado', v[0][:16]]
-        if t: cha.setdefault(usina(t[1]) + '.' + t[2], {})['E' + t[3]] = z
+        if t: cha.setdefault(usina(t[1]) + '.' + t[2], {})['E' + t[3]] = ['fechado' if re.match('FECH|ATUADO', v[1]) else 'aberto', z[1]]
         if m and 'ATERR' not in k: cha.setdefault(usina(m[1]) + '.' + m[2], {})[m[3].replace('SEC ', 'S')] = z
     o['cha'] = cha; o['est10'] = {'M%d' % n: estacao(n) for n in range(1, 10)}; o['ppc'] = ppc(); o['ppc']['modo'] = P.get('modo', [None, None])[1]
     for n, j in (('supervisorio_dia.json', o), ('supervisorio_posicoes.json', P)): json.dump(j, open(os.path.join(SAI, n), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'), allow_nan=False)
